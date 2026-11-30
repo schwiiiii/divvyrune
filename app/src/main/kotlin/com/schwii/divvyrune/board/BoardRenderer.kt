@@ -180,7 +180,7 @@ class BoardRenderer(
         for (n in nodes) if (n.errs.isNotEmpty() && n.frame == Frame.BOARD) painter.outline(c, s.screenX(n.cell.x), s.screenY(n.cell.y), s.z, Palette.bad, 2f * max(1f, s.z / 44f), dashed = true)
     }
 
-    fun draw(c: Canvas, w: Int, h: Int) {
+    fun draw(out: Canvas, w: Int, h: Int) {
         if (w <= 0 || h <= 0) return
         painter.unit = state.density
         painter.still = bare
@@ -190,8 +190,13 @@ class BoardRenderer(
         amp = if (bare || reduceMotion) 0f else s.warble * WARBLE * s.z
         theta = 2 * Math.PI * s.warblePhase
         viewW = w.toFloat(); viewH = h.toFloat()
-        if (amp > 0.2f) drawWarped(c, layer!!, w, h) else { amp = 0f; c.drawBitmap(layer!!, 0f, 0f, null) }
-        if (bare) { painter.still = false; return }   // the icon: just the lines
+        // while it ripples, the whole frame (table, blocks, turns, marbles) is drawn flat first, then rippled through
+        // one mesh, so every line moves with the lines it meets
+        val rippling = amp > 0.2f
+        if (!rippling) amp = 0f
+        val c = if (rippling) frameCanvas(w, h) else out
+        c.drawBitmap(layer!!, 0f, 0f, null)
+        if (bare) { painter.still = false; if (rippling) drawWarped(out, frame!!, w, h); return }   // the icon: just the lines
         val nodes = s.graph.nodes
         val sim = s.sim
         val lay = lay()
@@ -203,7 +208,7 @@ class BoardRenderer(
             if (age < 0f || age > PULSE_MS || i >= nodes.size) continue
             val t = age / PULSE_MS
             val loud = min(1f, p.gain * 4f)
-            warped(c, lay.x(i), lay.y(i)) { painter.pulse(c, lay.x(i), lay.y(i), lay.size(i) * (0.28f + 0.18f * loud + 0.14f * t), pulseColor(p.role), (1 - t) * min(0.55f, 0.2f + p.gain * 2f)) }
+            run { painter.pulse(c, lay.x(i), lay.y(i), lay.size(i) * (0.28f + 0.18f * loud + 0.14f * t), pulseColor(p.role), (1 - t) * min(0.55f, 0.2f + p.gain * 2f)) }
         }
         // the way each splitter sends: its branches but one dimmed. A marble still rolling out (the first half of a
         // tick) keeps its branch open until it has left; then the splitter shows where the next one goes.
@@ -222,7 +227,7 @@ class BoardRenderer(
             val d = (target - ang).let { atan2(sin(it), cos(it)) }
             ang += if (reduceMotion) d else d * 0.22f
             s.flipperAngles[i] = ang
-            if (list.size > 1 || painter is WirePainter) warped(c, lay.x(i), lay.y(i)) { painter.turn(c, lay.x(i), lay.y(i), lay.size(i), nodes[i].tile, active, ang, list.map { s.sideTo(i, it) }) }
+            if (list.size > 1 || painter is WirePainter) run { painter.turn(c, lay.x(i), lay.y(i), lay.size(i), nodes[i].tile, active, ang, list.map { s.sideTo(i, it) }) }
         }
         // marbles: the first half of a tick finishes the old cell's route, the second half starts the new one. Marbles
         // sharing a route (a pile travelling together) string out along it, a little apart.
@@ -238,7 +243,7 @@ class BoardRenderer(
                     else -> lay.at(i, it.curIn, s.exitSide(i, k), (a - 0.5f + off).coerceIn(0f, 0.95f))
                 }
                 val sz = if (a < 0.5f && it.pf != i) lay.size(it.pf) else lay.size(i)
-                warped(c, p[0], p[1]) {
+                run {
                     painter.marble(c, p[0], p[1], sz)
                     marbleFlash(c, it.id, p[0], p[1], sz, now)
                 }
@@ -248,12 +253,22 @@ class BoardRenderer(
             val p = if (a < 0.5f) lay.at(g.from, g.item?.curIn ?: NONE, s.sideTo(g.from, g.to), 0.5f + a)
             else lay.at(g.to, s.sideTo(g.to, g.from), NONE, a - 0.5f)
             val fade = if (a < 0.5f) 1f else max(0f, 1f - (a - 0.5f) * 2)
-            warped(c, p[0], p[1]) {
+            run {
                 painter.marble(c, p[0], p[1], lay.size(g.from), fade)
                 marbleFlash(c, g.id, p[0], p[1], lay.size(g.from), now)
             }
         }
-        editor?.let { drawOverlays(c, it) }
+        if (rippling) drawWarped(out, frame!!, w, h)
+        editor?.let { drawOverlays(out, it) }
+    }
+
+    /** The frame drawn flat before it ripples, cleared for this frame. */
+    private var frame: Bitmap? = null
+    private var frameC: Canvas? = null
+    private fun frameCanvas(w: Int, h: Int): Canvas {
+        val b = frame?.takeIf { it.width == w && it.height == h } ?: Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { frame = it; frameC = Canvas(it) }
+        b.eraseColor(android.graphics.Color.TRANSPARENT)
+        return frameC!!
     }
 
     // the warble this frame: how far the board ripples (pixels) and where the sweep is (radians)
@@ -277,17 +292,7 @@ class BoardRenderer(
     private fun warpX(y: Float) = amp * sin(2 * Math.PI * (y - state.oy) / (state.z * 3.1) + theta).toFloat()
     private fun warpY(x: Float) = amp * 0.6f * sin(2 * Math.PI * (x - state.ox) / (state.z * 3.9) - theta).toFloat()
 
-    /**
-     * Draws [block] moved with the ripple at ([x], [y]) exactly as the mesh moves the board there, edges included, so
-     * what moves stays on its channel and the lines stay joined.
-     */
-    private inline fun warped(c: Canvas, x: Float, y: Float, block: () -> Unit) {
-        if (amp == 0f) { block(); return }
-        val f = edge(x, y)
-        c.save(); c.translate(warpX(y) * f, warpY(x) * f); block(); c.restore()
-    }
-
-    /** The table and blocks through a mesh rippled by [warpX] and [warpY]; still at the screen's edges. */
+    /** [bmp] (the whole frame) through a mesh rippled by [warpX] and [warpY]; still at the screen's edges. */
     private fun drawWarped(c: Canvas, bmp: Bitmap, w: Int, h: Int) {
         val step = max(12f, state.z * 0.4f)
         meshStep = step
