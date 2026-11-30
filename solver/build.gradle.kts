@@ -28,3 +28,10 @@ tasks.register<JavaExec>("baselines") {
     mainClass.set("com.schwii.divvyrune.solver.BaselinesKt")
     args(rootProject.file("app/src/main/assets/baselines.json").absolutePath)
 }
+
+tasks.register<JavaExec>("pulseLab") {
+    description = "Compares today's sim with the pulse model over many solver builds and writes the pulse lab's data"
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("com.schwii.divvyrune.solver.PulseLabKt")
+    args(providers.gradleProperty("labOut").getOrElse(layout.buildDirectory.file("pulse-lab.json").get().asFile.absolutePath))
+}
