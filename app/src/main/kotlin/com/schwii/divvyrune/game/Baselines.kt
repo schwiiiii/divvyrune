@@ -8,7 +8,6 @@ import kotlinx.serialization.json.Json
 @Serializable data class LevelBaseline(
     val pieces: List<Int> = emptyList(),
     val area: List<Int> = emptyList(),
-    val flow: List<Int> = emptyList(),
 )
 
 /** Baselines by level name, from `assets/baselines.json` (written by the solver). */

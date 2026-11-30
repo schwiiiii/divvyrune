@@ -104,12 +104,7 @@ class SoundTest {
         var rounds = 0; var heard = 0
         repeat(90) {
             r.tick(true)
-            val tk = r.sim.tick
-            r.sim.n.forEachIndexed { i, sn ->
-                val it = sn.item ?: return@forEachIndexed
-                val from = r.sim.n[it.pf]
-                if (it.mt == tk && it.pf != i && from.kind == com.schwii.divvyrune.engine.Kind.SPLIT && from.succ.indexOf(i) == from.succ.size - 1) rounds++
-            }
+            r.sim.hops.forEach { h -> val from = r.sim.n[h.from]; if (from.kind == com.schwii.divvyrune.engine.Kind.SPLIT && from.succ.indexOf(h.to) == from.succ.size - 1) rounds++ }
             r.sim.ghosts.forEach { g -> val from = r.sim.n[g.from]; if (g.item != null && from.kind == com.schwii.divvyrune.engine.Kind.SPLIT && from.succ.indexOf(g.to) == from.succ.size - 1) rounds++ }
             heard += r.score.flashes.count { it.role == Role.SPLIT && it.marble >= 0 }
         }

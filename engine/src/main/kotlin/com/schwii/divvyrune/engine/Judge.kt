@@ -2,11 +2,10 @@ package com.schwii.divvyrune.engine
 
 import java.util.Locale
 import kotlin.math.abs
-import kotlin.math.roundToInt
 
 class Row(val id: Int, val exact: Q, val target: Q?, val measured: Double, val ok: Boolean)
 
-class Verdict(val solved: Boolean, val reasons: List<String>, val rows: List<Row>, val skips: Int = 0)
+class Verdict(val solved: Boolean, val reasons: List<String>, val rows: List<Row>)
 
 private fun f3(x: Double) = String.format(Locale.ROOT, "%.3f", x)
 
@@ -81,20 +80,14 @@ fun judge(g: Graph, level: Level, sol: Solution, w0: Snapshot? = null, w1: Snaps
         val measOk = target == null || abs(measured - target.toDouble()) <= tolerance
         rows += Row(id, exact, target, measured, exactOk && measOk)
         if (target != null && !exactOk) reasons += "Output ${LETTERS[id]} gets $exact of a belt. It needs $target."
-        else if (target != null && !measOk) reasons += "Output ${LETTERS[id]} measured ${f3(measured)} against $target. Something is jamming."
+        else if (target != null && !measOk) reasons += "Output ${LETTERS[id]} measured ${f3(measured)} against $target."
     }
     val rest = g.exits.count { it !in assigned }
     if (rest > 1) reasons += "$rest belts leave the build with what no output needs. Join them with a converger: the rest leaves on one side."
     if (n.filter { it.kind != Kind.SRC && it.kind != Kind.OUT }.map { it.cell }.distinct().size == 1) reasons += "A machine needs at least two pieces."
     val over = n.indices.count { overloaded(g, sol, level, it) }
     if (over > 0) reasons += "$over ${if (over == 1) "piece carries" else "pieces carry"} more than a full belt (shown in red)."
-    if (w1 != null && w0 != null) level.inputs.forEachIndexed { k, r ->
-        val sent = (w1.emittedBy.getOrElse(k) { 0 } - w0.emittedBy.getOrElse(k) { 0 }).toDouble()
-        val thr = sent / (window * r.q.toDouble())
-        val who = if (level.inputs.size == 1) "The input" else "Input ${k + 1}"
-        if (thr < 0.99) reasons += "$who backed up and sent only ${(thr * 100).roundToInt()}% of its marbles."
-    }
-    return Verdict(reasons.isEmpty(), reasons, rows, if (w1 != null && w0 != null) w1.skips - w0.skips else 0)
+    return Verdict(reasons.isEmpty(), reasons, rows)
 }
 
 /** Runs the full Check: exact solve plus CHECK_TICKS of simulation measured after WARM_TICKS. */

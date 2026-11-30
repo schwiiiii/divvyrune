@@ -39,7 +39,7 @@ class GameTest {
         assertTrue(r.verdict.reasons.toString(), r.verdict.solved)
         assertEquals(listOf("1/4", "3/4"), r.verdict.rows.sortedBy { it.id }.map { it.exact.toString() })
         val m = metricsOf(decodeGrid(quarter).tiles!!)
-        assertEquals(Best(m.pieces, m.area, r.flow!!.score), r.best!!.copy(piecesBuild = null, areaBuild = null, flowBuild = null))
+        assertEquals(Best(m.pieces, m.area), r.best!!.copy(piecesBuild = null, areaBuild = null))
         assertTrue(r.next)
         assertEquals(r.best, Saves(store).best("Quarter back"))
 
@@ -51,10 +51,10 @@ class GameTest {
 
     @Test fun `best keeps each metric's best, even from different builds`() {
         val g = Game(Saves(MemoryStore()))
-        val a = Best(5, 30, 80); val b = Best(9, 12, 100)
+        val a = Best(5, 30); val b = Best(9, 12)
         val m = com.schwii.divvyrune.engine.Metrics(7, 7, 0, 0, 2, 10)
-        assertEquals(Best(5, 20, 100), a.with(m, 100))
-        assertEquals(Best(7, 12, 100), b.with(m, 90))
+        assertEquals(Best(5, 20), a.with(m))
+        assertEquals(Best(7, 12), b.with(m))
         assertNotNull(g)
     }
 
@@ -129,7 +129,7 @@ class GameTest {
         val g = Game(Saves(store))
         g.buildFromText(halves); val r = check(g)
         val m = metricsOf(decodeGrid(halves).tiles!!)
-        assertEquals(Checked(m.pieces, m.area, solved = false, flow = r.flow!!.score), g.saved(0).checked)
+        assertEquals(Checked(m.pieces, m.area, solved = false), g.saved(0).checked)
         assertNull(g.saved(0).solution)
         g.buildFromText(quarter); check(g)
         assertEquals(quarter, g.saved(0).solution)
@@ -225,7 +225,7 @@ class GameTest {
         g.openBuilder(); g.updateDraft(LevelDef(listOf("1/2"), listOf("1/8", "3/8")))
         val ch = g.machineChoices().single()
         assertEquals(h, ch.hash); assertEquals(0, ch.level)
-        assertEquals(listOf("fewest pieces", "smallest area", "best flow"), ch.best)
+        assertEquals(listOf("fewest pieces", "smallest area"), ch.best)
         g.pickMachine(h)
         assertEquals(TrayItem(Kind.MACHINE, ref = h), g.editor.trayItems().last { it.kind == Kind.MACHINE })
         assertNull(g.buildFromText(".. IB\n.. TB\n.. #$h.1"))   // turned so its input faces up
@@ -248,12 +248,12 @@ class GameTest {
         Saves(store).apply {
             // a worse solve of level 1 first, best at everything; then a better one
             putBuild("Quarter back", decodeGrid("IR SL6 LR LR CR3\n.. ST3 LR LR LT\n.. TB .. .. ..").tiles!!)
-            recordCheck("Quarter back", com.schwii.divvyrune.engine.Metrics(11, 7, 2, 1, 5, 4), 50, solved = true)
+            recordCheck("Quarter back", com.schwii.divvyrune.engine.Metrics(11, 7, 2, 1, 5, 4), solved = true)
         }
         val old = Saves(store).best("Quarter back")!!.piecesBuild!!
         Saves(store).apply {
             putBuild("Quarter back", decodeGrid(straight).tiles!!)
-            recordCheck("Quarter back", com.schwii.divvyrune.engine.Metrics(9, 6, 2, 1, 4, 4), 95, solved = true)
+            recordCheck("Quarter back", com.schwii.divvyrune.engine.Metrics(9, 6, 2, 1, 4, 4), solved = true)
         }
         val g = Game(Saves(store))
         g.openBuilder(); g.updateDraft(LevelDef(listOf("1/2"), listOf("1/8", "3/8")))

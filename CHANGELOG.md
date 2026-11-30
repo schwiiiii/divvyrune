@@ -20,16 +20,19 @@ First release.
 - Bridges: draw a belt straight across another and they cross without meeting.
 - Sound: your build plays itself as it runs. Each level has its own key, and each way out its own chord: the build
   plays one chord per loop, a way out that isn't right yet hangs unresolved, and once every way out is right the
-  build resolves. Splitters move marbles through the chord's notes; every marble leaving sings; each piece plays at
-  its own rate, so your fractions become the rhythm. Whatever makes a sound flashes. Slow runes turn
+  build resolves. Short loops hold each chord for a few passes, and now and then a round adds one more chord.
+  Splitters move marbles through the chord's notes; every marble appearing and every marble leaving sounds; marbles
+  meeting in one cell strum a chord, one bell per marble; each piece plays at its own rate, so your fractions become
+  the rhythm. How many sounds play at once swells and ebbs with a rune. Whatever makes a sound flashes, and a marble
+  that sounds sends out a ring like a drop landing in water. Slow runes turn
   underneath (filter, room, echo, flange, which instruments play), drawn from the build's pieces, numbers and loop, so
   it never plays quite the same way twice. Wood sounds woody, wireframe glassy. Sound can be turned off in Settings.
-- When the flange rune swells and the sound starts to warble, the board ripples gently with it.
+- When the flange rune swells and the sound starts to warble, the board ripples gently with it, its lines unbroken.
 - Runes: lit runes turn as the build plays; tap one to hold it where it is (it dims) and hear what it moves. Held
   runes stay held on that level.
 - A slower speed, ×½, is the new default; the speed button runs ×½, ×1, ×4, ×16. ×16 plays silently.
 - A build needs at least two pieces to pass; levels a single piece could solve are gone.
-- Machines: a level's best builds (fewest pieces, smallest area, best flow) become machines you can place in other
+- Machines: a level's best builds (fewest pieces, smallest area) become machines you can place in other
   levels as a single piece, from the Machines button in the tray. A machine keeps the sides it was built with and
   turns like any piece; every piece inside counts. When its level gets a better build it shows an amber dot, and the
   next Check moves it to the new build if the sides still match. A level can't be solved with its own machine.
@@ -50,16 +53,15 @@ First release.
 - Build codes name machines by a hash of their build and carry those builds with them, so a shared code builds
   anywhere and adds its machines to yours.
 - Every rate is a share of a full belt (one marble a tick): inputs, targets, readouts and Check all use it.
-- Inputs send a full belt: 1, so divisions read plainly (1 in, 1/4 and 3/4 out). Nothing carries more than 1, so
-  loops, and two inputs joined, need splitting first to stay clear of blockages. Two streams is now 1 + 1/2 into
+- Inputs send a full belt: 1, so divisions read plainly (1 in, 1/4 and 3/4 out). Nothing may carry more than 1, so
+  loops, and two inputs joined, need splitting first. Two streams is now 1 + 1/2 into
   3/4 and 3/4; Swap 2/3 + 1 into 5/6 and 5/6.
 - Each way out's tag shows what actually leaves there, red until it meets an output (or carries exactly the rest).
 - Machine cards say what goes in and what comes out (1 → 1/4 · 3/4), and so does tapping a placed machine.
 - Walnut and maple blocks: belts, splitters, convergers and bridges, as many as you like; loops allowed.
 - Check works out every block's exact share as a fraction, then runs the build for 3000 ticks and measures it.
-- Three metrics for every solve, each with its own best: pieces (every cell but the inputs), footprint (the
-  area of the rectangle around the machine, so 3×5 beats 4×4) and flow (100 when no marble ever waits; backups and
-  bottlenecks lower it, by how much time marbles spend stuck). Improving one can cost another. Each metric's histogram compares your build with 100 solutions the solver found for the level.
+- Two metrics for every solve, each with its own best: pieces (every cell but the inputs) and footprint (the
+  area of the rectangle around the machine, so 3×5 beats 4×4). Improving one can cost the other. Each metric's histogram compares your build with 100 solutions the solver found for the level.
 - The step counter counts through the machine's cycle (step 3 of 18) once it settles, instead of growing forever.
 - Levels shown as numbered cards: solved ones outlined green with their solution, started ones with the build so far.
   The sheet opens at the level you're on.
@@ -67,8 +69,10 @@ First release.
   pick a target), build a solution, and once it passes Check save it to Your levels to play again.
 - A build behaves the same however its pieces were placed, and the same after the app restarts.
 - Live readouts: the input's rate and each output's measured share, with sparklines.
-- Bottlenecks show on the board: blocks where marbles wait glow red, convergers turning marbles away get a red ring,
-  and a held-up input is outlined. Pause and Step one tick at a time; tap a piece for how often it waits.
+- Marbles never wait: a cell holds as many as reach it, so nothing jams. Marbles that meet travel on together, a
+  splitter deals a pile out in turns, and where marbles meet is the build's rhythm: lay the same pieces out
+  differently and it plays differently. Pause and Step one tick at a time; tap a piece for the most marbles it has
+  held at once.
 - Touch controls: tap a piece for its numbers, Rotate and Delete; drag it to move it; drag from it to draw a belt;
   drag the table to pan; pinch to zoom; Select for groups; Undo.
 - Builds as short text codes to copy and paste.

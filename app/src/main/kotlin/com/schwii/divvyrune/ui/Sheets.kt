@@ -147,7 +147,6 @@ private fun ColumnScope.ResultSheet(game: Game, r: Sheet.Result) {
             }
         }
     }
-    if (v.skips > 0) Text("Splitters skipped a jammed output ${v.skips} times during the run.", style = Body, color = Dim, fontSize = 14.sp)
     val m = r.metrics
     val best = r.best?.takeIf { it.pieces >= 0 }
     val base = game.baseline(game.levelIndex)
@@ -156,14 +155,6 @@ private fun ColumnScope.ResultSheet(game: Game, r: Sheet.Result) {
         best?.let { "best ${it.pieces}" }, base?.pieces, m.pieces)
     MetricBlock("Footprint", if (m.area > 0) "${m.w}×${m.h}" else "–", "area ${m.area}: the machine's rectangle, inputs aside",
         best?.let { "best area ${it.area}" }, base?.area, m.area)
-    val f = r.flow
-    MetricBlock("Flow", f?.score?.toString() ?: "–",
-        when {
-            f == null -> "the build doesn't run yet"
-            f.waiting == 0 -> "no marble ever waits"
-            else -> "marbles spend ${if (f.share < 0.01) "under 1%" else pct(f.share)} of their time waiting"
-        },
-        best?.flow?.takeIf { it >= 0 }?.let { "best $it" }, base?.flow, f?.score ?: 0)
     Buttons {
         SheetButton("Keep building") { game.closeSheet() }
         if (r.next) SheetButton("Next level", go = true) { game.loadLevel(game.levelIndex + 1) }
@@ -186,7 +177,6 @@ private fun TableRow(cells: List<String>, ok: Boolean?, header: Boolean = false)
     }
 }
 
-private fun pct(x: Double) = "${(x * 100).toInt()}%"
 
 /** One metric: its value and what it's made of, the level's best, and where it sits among many solutions. */
 @Composable
@@ -293,8 +283,8 @@ private fun LevelCard(game: Game, i: Int, modifier: Modifier) {
         }
         val checked = saved.checked
         val (line1, line2) = when {
-            best != null && best.pieces >= 0 -> "${parts(best.pieces)} · area ${best.area}" to scores(best.flow)
-            checked != null -> "✗ ${parts(checked.pieces)} · area ${checked.area}" to scores(checked.flow)
+            best != null && best.pieces >= 0 -> parts(best.pieces) to "area ${best.area}"
+            checked != null -> "✗ ${parts(checked.pieces)}" to "area ${checked.area}"
             else -> " " to " "
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -365,7 +355,6 @@ private fun MachinesSheet(game: Game) {
 }
 
 private fun parts(n: Int) = if (n == 1) "1 piece" else "$n pieces"
-private fun scores(flow: Int) = "flow ${if (flow >= 0) flow else "–"}"
 
 /** A still picture of [tiles] on the table, fitted into a [px]-pixel square. */
 private fun buildPreview(level: Level, tiles: Map<Cell, Tile>, px: Int, density: Float, lib: com.schwii.divvyrune.engine.MachineLib): Bitmap {

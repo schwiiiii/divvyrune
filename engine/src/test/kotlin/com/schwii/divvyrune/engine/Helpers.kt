@@ -47,10 +47,10 @@ fun Map<Cell, Tile>.copyTiles(): Tiles = LinkedHashMap(this)
 fun tiles(code: String): Tiles = decodeGrid(code).let { it.tiles ?: error(it.error!!) }
 
 fun fmt(v: Verdict) = v.rows.joinToString(" ") { "${LETTERS[it.id]}=${it.exact}~${String.format(Locale.ROOT, "%.4f", it.measured)}" } +
-    (if (v.reasons.isNotEmpty()) " | " + v.reasons.joinToString(" ") else "") + " skips=${v.skips}"
+    (if (v.reasons.isNotEmpty()) " | " + v.reasons.joinToString(" ") else "")
 
-/** Shares measured at each way out (in board order) after a warm-up, plus skips and how much of its rate the input managed. */
-class Measured(val share: (Int) -> Double, val skips: Int, val throughput: Double)
+/** Shares measured at each way out (in board order) after a warm-up, and how much of its rate the input managed. */
+class Measured(val share: (Int) -> Double, val throughput: Double)
 
 fun measure(tiles: Map<Cell, Tile>, t: Int, ticks: Int = 6000, warm: Int = 1000): Measured {
     val g = buildGraph(tiles, Level("m", t, listOf(null, null, null)))
@@ -60,7 +60,6 @@ fun measure(tiles: Map<Cell, Tile>, t: Int, ticks: Int = 6000, warm: Int = 1000)
     val em = s.emitted - w0!!.emitted
     return Measured(
         share = { k -> val i = g.exits[k]; (s.n[i].sunk - w0.sunk[i]).toDouble() / em },
-        skips = s.skips - w0.skips,
         throughput = em / ((ticks - warm).toDouble() / t),
     )
 }
