@@ -437,7 +437,8 @@ class Score(private val random: Random = Random.Default) {
         key = if (s > 6) s - 12 else s
         mode = Recipe.MODES[min(Recipe.MODES.size - 1, max(0, (number - 1) * Recipe.MODES.size / max(1, count)))]
 
-        // the chords: one per way out, from the length of the path into it
+        // the chords: one per way out, from the length of the path into it; an unfinished build can have more ways
+        // out than there are chords, so once all seven are taken they come round again
         val hops = IntArray(nodes.size) { -1 }
         val q = ArrayDeque<Int>()
         nodes.indices.filter { nodes[it].kind == Kind.SRC }.forEach { hops[it] = 0; q += it }
@@ -446,6 +447,7 @@ class Score(private val random: Random = Random.Default) {
         val used = ArrayList<Int>()
         prog = IntArray(exits.size) { e ->
             var k = max(0, hops[exits[e]]) % 7
+            if (used.size == Recipe.FUNC.size) used.clear()
             while (Recipe.FUNC[k] in used) k = (k + 1) % 7
             Recipe.FUNC[k].also { used += it }
         }
