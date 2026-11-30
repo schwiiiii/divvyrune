@@ -92,6 +92,12 @@ class SoundTest {
         assertTrue("the room opens", r.score.mix.reverb > 0.5f && r.score.mix.echo > 0.5f)
     }
 
+    @Test(timeout = 10_000) fun `a build with more ways out than chords still plays`() {
+        val r = Run("IB .. .. .. .. .. .. ..\nTB TB TB TB TB TB TB TB", levelNamed("Ninths"))
+        assertTrue(r.graph.exits.size > Recipe.FUNC.size)
+        repeat(20) { r.tick(false) }
+    }
+
     @Test fun `a splitter sounds once a round`() {
         val r = Run(ninths, levelNamed("Ninths"))
         repeat(200) { r.tick(true) }
