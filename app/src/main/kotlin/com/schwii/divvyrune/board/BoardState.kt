@@ -63,9 +63,6 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
     /** Each flipper's current angle, easing toward the channel it points at next. */
     val flipperAngles = HashMap<Int, Float>()
 
-    /** How much each node has been holding marbles up lately (0–1, decaying), and each converger turning them away. */
-    var heat = FloatArray(0); private set
-    var turnHeat = FloatArray(0); private set
     /** Milliseconds into the animation of a single step, while paused. */
     private var stepMs = STEP_MS
 
@@ -143,7 +140,6 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
         acc = 0f
         outNode = assignOutputs(graph, level, sol)
         hist = List(level.out.size) { ArrayDeque() }
-        heat = FloatArray(graph.nodes.size); turnHeat = FloatArray(graph.nodes.size)
         piecePulses.clear(); marblePulses.clear()
         stepMs = STEP_MS
     }
@@ -246,26 +242,23 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
     fun step() {
         sim.step()
         cycles.observe()
-        for (i in heat.indices) {
-            heat[i] = heat[i] * 0.92f + if (sim.waiting[i]) 0.08f else 0f
-            turnHeat[i] = turnHeat[i] * 0.92f + if (sim.turnedAway[i]) 0.08f else 0f
-        }
         sim.n.forEachIndexed { i, sn ->
-            val it = sn.item ?: return@forEachIndexed
-            if (it.pf == i || it.at == i) return@forEachIndexed
-            it.prevIn = if (sim.n[it.pf].kind == Kind.SRC) NONE else it.curIn
-            it.curIn = sideTo(i, it.pf)
-            it.at = i
+            for (it in sn.items) {
+                if (it.pf == i || it.at == i) continue
+                it.prevIn = if (sim.n[it.pf].kind == Kind.SRC) NONE else it.curIn
+                it.curIn = sideTo(i, it.pf)
+                it.at = i
+            }
         }
     }
 
     fun sideTo(i: Int, j: Int) = sideBetween(graph, i, j)
 
-    /** Where node [i] sends its marble next: a splitter, wherever its flipper points. */
-    fun exitSide(i: Int): Int {
+    /** Where node [i] sends its [k]th marble next: a splitter deals its pile in turns from where its flipper points. */
+    fun exitSide(i: Int, k: Int = 0): Int {
         val n = sim.n[i]
         if (n.kind == Kind.OUT || n.succ.isEmpty()) return NONE
-        return sideTo(i, if (n.kind == Kind.SPLIT) n.succ[n.rr % n.succ.size] else n.succ[0])
+        return sideTo(i, if (n.kind == Kind.SPLIT) n.succ[(n.rr + k) % n.succ.size] else n.succ[0])
     }
 
     fun isOverloaded(i: Int) = overloaded(graph, sol, level, i)
@@ -276,12 +269,6 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
         val k = c.step(sim.tick) ?: return "tick ${sim.tick}"
         return "step $k of ${c.length}"
     }
-
-    /** The input has been blocked within the last 30 ticks. */
-    val inputBlocked get() = sim.tick - sim.lastBlock < 30
-
-    /** Input [k] has been held up within the last 30 ticks. */
-    fun inputBlocked(k: Int) = sim.tick - sim.lastBlockBy.getOrElse(k) { -1_000_000_000 } < 30
 
     /** Input [k]'s measured rate so far (marbles per tick), or null before the first tick. */
     fun inputRate(k: Int): Double? = if (sim.tick > 0) sim.emittedBy.getOrElse(k) { 0 }.toDouble() / sim.tick else null

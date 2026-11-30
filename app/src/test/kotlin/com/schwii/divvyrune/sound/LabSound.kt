@@ -3,8 +3,6 @@ package com.schwii.divvyrune.sound
 import com.schwii.divvyrune.engine.Cycle
 import com.schwii.divvyrune.engine.LEVELS
 import com.schwii.divvyrune.engine.Sim
-import com.schwii.divvyrune.engine.StackSim
-import com.schwii.divvyrune.engine.Traffic
 import com.schwii.divvyrune.engine.buildGraph
 import com.schwii.divvyrune.engine.decodeGrid
 import kotlinx.serialization.json.Json
@@ -20,9 +18,10 @@ import java.io.File
 import kotlin.random.Random
 
 /**
- * The labs' sound: plays each build in a lab's JSON (as `gradle :solver:beltLab` writes it) through the game's own
- * Score and Synth, tick by tick as live play would at the default speed, and saves an MP3 beside the JSON for every
- * build and rule (ffmpeg encodes). Runs only when asked:
+ * The labs' sound: plays each build in a lab's JSON through the game's own Score and Synth, tick by tick as live play
+ * would at the default speed, and saves an MP3 beside the JSON for every build and variant (ffmpeg encodes). The JSON
+ * holds `ticksPerSecond` and `levels`, each with its `num` and `builds`; a build has its `code` and `models`, each
+ * with its `run` (`start`, `loop`), `ticks` (how many to play) and `audio` (where to save it). Runs only when asked:
  * `DIVVYRUNE_LAB=path/to/belt-lab.json gradle :app:testDebugUnitTest --tests '*LabSound*'`.
  */
 class LabSound {
@@ -44,8 +43,8 @@ class LabSound {
                     val loop = run["loop"]!!.jsonPrimitive.int
                     val cycle = if (loop > 0) Cycle(run["start"]!!.jsonPrimitive.int, loop) else null
                     val ticks = m["ticks"]!!.jsonArray.size
-                    val sim: Traffic = if (model == "today") Sim(graph, level) else StackSim(graph, level, queue = model == "queue")
-                    val step: () -> Unit = { if (sim is Sim) sim.step() else (sim as StackSim).step() }
+                    val sim = Sim(graph, level)
+                    val step: () -> Unit = { sim.step() }
                     val score = Score(Random(num * 31 + model.hashCode()))
                     val synth = Synth(rate)
                     val frames = rate / tps

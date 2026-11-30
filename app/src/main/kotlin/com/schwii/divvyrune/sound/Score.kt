@@ -4,7 +4,7 @@ import com.schwii.divvyrune.engine.Cycle
 import com.schwii.divvyrune.engine.Graph
 import com.schwii.divvyrune.engine.Kind
 import com.schwii.divvyrune.engine.Level
-import com.schwii.divvyrune.engine.Traffic
+import com.schwii.divvyrune.engine.Sim
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cbrt
@@ -37,8 +37,8 @@ data class Mix(
     val lift: Float = 0f,
 )
 
-/** What sets off a sound: a marble appearing at an input, leaving a splitter, entering a converger, leaving the build, or waiting. */
-enum class Role { APPEAR, SPLIT, JOIN, VANISH, WAIT }
+/** What sets off a sound: a marble appearing at an input, leaving a splitter, entering a converger, leaving the build, or marbles meeting in one cell. */
+enum class Role { APPEAR, SPLIT, JOIN, VANISH, STACK }
 
 /** Where a role's pitch comes from: the marble's own, which input / branch / converger side / way out, height on the board, or the root. */
 enum class PitchFrom { MARBLE, WHICH, BOARD, ROOT }
@@ -62,7 +62,12 @@ object Recipe {
     const val HIGH = 8
     const val REVERB = 0.75f
     const val SOFTNESS = 0.1f
-    const val MAX_VOICES = 10
+    /** The most sounds a tick plays; the swell tide moves the cap between ¾ and 1¼ of this. */
+    const val MAX_VOICES = 16
+    /** A chord lasts at least this many ticks: a short loop plays each chord for several passes. */
+    const val MIN_CHORD_TICKS = 8
+    /** Between the notes of a pile's strum, seconds. */
+    const val STRUM = 0.035f
     const val HUMANIZE = 0.002f
     const val MASTER = 0.5f
     const val DRIFT = 1f
@@ -77,10 +82,10 @@ object Recipe {
         Role.SPLIT to Part(Inst.GLASS, 0.1f, 0, 1.97f, PitchFrom.MARBLE),
         Role.JOIN to Part(Inst.PLUCK, 0.31f, 1, 0.6f, PitchFrom.BOARD),
         Role.VANISH to Part(Inst.KALIMBA, 0.19f, 0, 1.6f, PitchFrom.MARBLE),
-        Role.WAIT to Part(Inst.BELL, 0.76f, 0, 1.69f, PitchFrom.ROOT),
+        Role.STACK to Part(Inst.BELL, 0.3f, 0, 1.69f, PitchFrom.MARBLE),
     )
     /** The order roles come in as a build plays. A marble leaving is always heard. */
-    val LAYERS = listOf(Role.SPLIT, Role.JOIN, Role.APPEAR, Role.WAIT)
+    val LAYERS = listOf(Role.SPLIT, Role.JOIN, Role.STACK, Role.APPEAR)
     /** The modes, bright to dark, walked across the levels. */
     val MODES = listOf(
         intArrayOf(0, 2, 4, 6, 7, 9, 11),   // Lydian
@@ -110,20 +115,23 @@ class Tide(val key: String, val glyph: Int, val prime: Int, val period: Double, 
 }
 
 /**
- * Turns the live simulation into notes. Each tick it reads what the marbles did (appeared, split, joined, left, waited)
- * and plays it through the build's harmony, rhythm and rune.
+ * Turns the live simulation into notes. Each tick it reads what the marbles did (appeared, split, joined, met in one
+ * cell, left) and plays it through the build's harmony, rhythm and rune.
  *
  * Harmony: each level has its key (the circle of fifths, level by level) and mode (Lydian darkening to Aeolian across
  * the levels). Each way out owns a chord, its root from the length of the path into it (two ways out never share
- * one), and the build plays one chord per pass of its loop. A way out that isn't right yet hangs on a sus chord; once
- * every way out is right, a bell chord rings and the room and echo open. Convergers colour the chords with a 7th.
- * Marbles carry an index into the chord's notes: a 2-way splitter keeps it or moves it up two chord notes, a 3-way
- * moves it down one, keeps it, or moves it up one. Every other pitch is held to the chord.
+ * one). The build plays its chords in rounds, each chord for as many passes of the loop as it takes to last
+ * [Recipe.MIN_CHORD_TICKS]; while the spread tide is wide a round adds one more chord, the first one's relative. A way
+ * out that isn't right yet hangs on a sus chord; once every way out is right, a bell chord rings and the room and echo
+ * open. Convergers colour the chords with a 7th. Marbles carry an index into the chord's notes: a 2-way splitter keeps
+ * it or moves it up two chord notes, a 3-way moves it down one, keeps it, or moves it up one. Marbles meeting in one
+ * cell strum bells, one note per marble up the chord. Every other pitch is held to the chord.
  *
  * Rhythm: each piece plays at its own rate. A splitter sounds once a round (as its turn wraps to its first exit), a
- * converger once per turn of its first input, inputs only on the loop's accents (spread evenly through it), and ways
- * out every time a marble leaves. Off-beats are softer; a marble that has come a long way rings longer. Sounds come in
- * one at a time as the build starts (a marble leaving always sounds).
+ * converger once per turn of its first input, inputs fully on the loop's accents (spread evenly through it) and as
+ * soft ghost notes between them, and ways out every time a marble leaves. Off-beats are softer; a marble that has come
+ * a long way rings longer. Sounds come in one at a time as the build starts (a marble leaving always sounds). How many
+ * sound at once breathes with the swell tide.
  *
  * Behind it all are the tides: filter, swell, stereo spread, flange, echo, and the ensemble's voices coming and going,
  * all from the build: the ensemble from its pieces, the periods from the primes in the level's rates, its piece counts
@@ -132,7 +140,7 @@ class Tide(val key: String, val glyph: Int, val prime: Int, val period: Double, 
 class Score(private val random: Random = Random.Default) {
     private val tone = HashMap<Int, Int>()   // each marble's index into the chord's notes
     private val born = HashMap<Int, Int>()   // the tick each marble appeared
-    private var sim: Traffic? = null
+    private var sim: Sim? = null
     private var graph: Graph? = null
     private var cycle: Cycle? = null
     private var levelKey = ""
@@ -184,12 +192,12 @@ class Score(private val random: Random = Random.Default) {
     fun layerGain(i: Int): Float = tides.getOrNull(BG.size + i)?.let { smooth(0.32, 0.68, 0.5 + 0.5 * it.value).toFloat() } ?: 0f
 
     /**
-     * One tick: [sim] has just stepped (today's Sim, or any other [Traffic]). Level [number] of [count] sets the key and mode; [exitRight] says whether the way
+     * One tick: [sim] has just stepped. Level [number] of [count] sets the key and mode; [exitRight] says whether the way
      * out at a node is right now; [tickSeconds] is how long a tick lasts at the current speed. Returns the notes to play;
      * [mix] has the effects' targets and [flashes] what sounded.
      */
     fun tick(
-        sim: Traffic, graph: Graph, level: Level, cycle: Cycle?, number: Int, count: Int, exitRight: (Int) -> Boolean,
+        sim: Sim, graph: Graph, level: Level, cycle: Cycle?, number: Int, count: Int, exitRight: (Int) -> Boolean,
         wire: Boolean, tickSeconds: Float, maxVoices: Int = Recipe.MAX_VOICES,
     ): List<Note> {
         if (sim !== this.sim) { tone.clear(); born.clear(); this.sim = sim }
@@ -214,15 +222,24 @@ class Score(private val random: Random = Random.Default) {
             solved = all
             val e = v[4]
             echoTime = min(3.5, (if (e > 0.15) 3.0 else if (e < -0.15) 2.0 else 1.5) * tickSeconds).toFloat()
+            // each chord holds for enough passes to last MIN_CHORD_TICKS; a round plays every way out's chord, and while
+            // the spread tide is wide it adds one more, the first chord's relative, before starting again
+            if (chord == null || settling || ++chordPasses >= (Recipe.MIN_CHORD_TICKS + bar - 1) / bar) {
+                chordPasses = 0
+                if (chord == null || settling || ++chordAt >= round.size) {
+                    chordAt = 0
+                    round = exits.indices.toList() + if (exits.isNotEmpty() && v[2] > 0.3) listOf(-1) else emptyList()
+                }
+            }
             chord = if (exits.isEmpty()) Chord(intArrayOf(0, 2, 4), false, "I") else {
-                val i = max(0, pass).mod(exits.size)
-                val root = prog[i]
-                val ok = right[i]
+                val i = round.getOrElse(chordAt) { 0 }
+                val root = if (i < 0) (prog[0] + 5) % 7 else prog[i]
+                val ok = if (i < 0) all else right[i]
                 val tones = if (ok) intArrayOf(root, root + 2, root + 4) + (if (convergers > 0) intArrayOf(root + 6) else IntArray(0))
                     else intArrayOf(root, root + 3, root + 4)
                 Chord(tones, ok, Recipe.ROMAN[root] + if (!ok) "sus" else if (convergers > 0) "7" else "")
             }
-            pad(out, chord!!, bar * tickSeconds)
+            pad(out, chord!!, max(bar, Recipe.MIN_CHORD_TICKS) * tickSeconds)
         }
 
         // what the marbles did this tick
@@ -237,7 +254,8 @@ class Score(private val random: Random = Random.Default) {
             if (from.kind == Kind.SRC) {
                 t = wrapTone(from.inputId * 2)
                 born[h.id] = tk
-                if (accent) raw += Raw(Role.APPEAR, pitch(Role.APPEAR, t, from.inputId, h.from), h.from, h.id)
+                // every marble appearing sounds: on the loop's accents fully, between them as a soft ghost note
+                raw += Raw(Role.APPEAR, pitch(Role.APPEAR, t, from.inputId, h.from), h.from, h.id, if (accent) 1.0 else GHOST)
             } else {
                 t = tone[h.id] ?: 0
                 if (from.kind == Kind.SPLIT) {
@@ -256,7 +274,7 @@ class Score(private val random: Random = Random.Default) {
             if (g.item == null) {
                 // straight from an input to a way out
                 val t = wrapTone(from.inputId * 2)
-                if (accent) raw += Raw(Role.APPEAR, pitch(Role.APPEAR, t, from.inputId, g.from), g.from, g.id)
+                raw += Raw(Role.APPEAR, pitch(Role.APPEAR, t, from.inputId, g.from), g.from, g.id, if (accent) 1.0 else GHOST)
                 raw += Raw(Role.VANISH, pitch(Role.VANISH, t, ex, g.to), g.to, g.id)
                 continue
             }
@@ -270,23 +288,30 @@ class Score(private val random: Random = Random.Default) {
             }
             raw += Raw(Role.VANISH, pitch(Role.VANISH, t, ex, g.to), g.to, g.id)
         }
-        for ((i, id) in sim.held) {
-            if (i >= nodes.size) continue
-            raw += Raw(Role.WAIT, pitch(Role.WAIT, if (id >= 0) tone[id] ?: 0 else 0, 0, i), i, id)
+        // marbles meeting in one cell (from different cells) strum a chord: one note per marble, up the chord from
+        // the lowest; a pile travelling on together doesn't sound again
+        for (j in sim.hops.map { it.to }.distinct()) {
+            val pile = sim.n[j].items
+            if (pile.size < 2 || pile.map { it.pf }.distinct().size < 2 || nodes[j].kind == Kind.OUT) continue
+            val base = pile.minOf { tone[it.id] ?: 0 }
+            for (k in pile.indices) raw += Raw(Role.STACK, pitch(Role.STACK, base + k, 0, j), j, pile[k].id, strum = k)
         }
 
         // the mix: sounds come in one at a time; repeats merge; only the loudest few sound
         val order = Recipe.LAYERS.filter { (it != Role.SPLIT || splitters > 0) && (it != Role.JOIN || convergers > 0) }
+        // how many sounds this tick may play: the swell tide breathes the cap in and out
+        val cap = max(1, (maxVoices * (0.75 + 0.25 * (1 + v[1]))).roundToInt())
         val layersIn = if (settling) 0 else (tk - cycle!!.start - 1) / min(cycle.length, 8)
         val merged = LinkedHashMap<Long, Merge>()
         for (r in raw) {
             if (r.role != Role.VANISH && order.indexOf(r.role) > layersIn) continue
             val key = r.role.ordinal.toLong() * 10000 + r.deg + 5000
-            val m = merged.getOrPut(key) { Merge(r.role, r.deg) }
+            val m = merged.getOrPut(key) { Merge(r.role, r.deg, r.strum) }
+            m.soft = max(m.soft, r.soft)
             m.count++; m.x += nodeX.getOrElse(r.node) { 0.0 }; m.nodes += r.node; if (r.marble >= 0) m.marbles += r.marble
         }
         // ways out first (a marble leaving is always heard), then the loudest
-        val picked = merged.values.sortedWith(compareByDescending<Merge> { it.role == Role.VANISH }.thenByDescending { it.gain }).take(maxVoices)
+        val picked = merged.values.sortedWith(compareByDescending<Merge> { it.role == Role.VANISH }.thenByDescending { it.gain }).take(cap)
         val norm = 1 / sqrt(max(1.0, picked.size / 2.0))
         val spread = 0.55 + 0.45 * v[2]
         val hush = if (settling) 0.6 else 1.0
@@ -304,9 +329,9 @@ class Score(private val random: Random = Random.Default) {
             val first = m.marbles.firstOrNull()
             val age = first?.let { id -> tk - (born[id] ?: bornLeaving[id] ?: tk) } ?: 0
             val far = if (first != null) (0.5 + age / 10.0).coerceIn(0.5, 2.2) else 1.0
-            val g = m.gain * norm * vel * 0.5 * hush * acc
+            val g = m.gain * m.soft * norm * vel * 0.5 * hush * acc
             for ((inst, lg) in layersFor(m.role, part.inst, wire)) {
-                out += Note(inst, lifted(freq, inst), (g * lg).toFloat(), pan.toFloat(), (part.decay * ring * far).toFloat(), jitter.toFloat())
+                out += Note(inst, lifted(freq, inst), (g * lg).toFloat(), pan.toFloat(), (part.decay * ring * far).toFloat(), (jitter + m.strum * Recipe.STRUM).toFloat())
             }
             for (n in m.nodes.distinct()) fl += Flash(n, -1, m.role, g.toFloat())
             for (id in m.marbles) fl += Flash(-1, id, m.role, g.toFloat())
@@ -335,9 +360,14 @@ class Score(private val random: Random = Random.Default) {
     private var echoTime = 0.5f
     private val bornLeaving = HashMap<Int, Int>()
 
-    private class Raw(val role: Role, val deg: Int, val node: Int, val marble: Int)
-    private class Merge(val role: Role, val deg: Int) {
+    private var round = listOf<Int>()   // this round's chords: way-out indices, -1 for the added chord
+    private var chordAt = 0
+    private var chordPasses = 0
+
+    private class Raw(val role: Role, val deg: Int, val node: Int, val marble: Int, val soft: Double = 1.0, val strum: Int = 0)
+    private class Merge(val role: Role, val deg: Int, val strum: Int) {
         var count = 0
+        var soft = 0.0
         var x = 0.0
         val nodes = ArrayList<Int>(2)
         val marbles = ArrayList<Int>(2)
@@ -479,6 +509,9 @@ class Score(private val random: Random = Random.Default) {
     }
 
     companion object {
+        /** How loud a marble appearing between the loop's accents is, against one on an accent. */
+        private const val GHOST = 0.45
+
         /** The background tides, in order: filter, swell, spread, flange, echo; the ensemble's voices follow. */
         val BG = listOf("filter", "swell", "spread", "flange", "echo")
         /** The flange's mix at the top of its tide. */

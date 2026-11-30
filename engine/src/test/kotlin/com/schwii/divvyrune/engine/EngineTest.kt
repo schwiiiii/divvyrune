@@ -15,7 +15,7 @@ private val HALF = Level("halves", 2, listOf(Frac(1, 2), Frac(1, 2)))
 
 class LevelsTest {
     @TestFactory
-    fun `every level has a reference solution that passes Check with no jams`(): List<DynamicTest> =
+    fun `every level has a reference solution that passes Check`(): List<DynamicTest> =
         LEVELS.withIndex().flatMap { (li, level) ->
             val tests = mutableListOf<DynamicTest>()
             textRefs[level.name]?.let { code ->
@@ -23,13 +23,13 @@ class LevelsTest {
                     val g = buildGraph(tiles(code), level)
                     assertEquals(0, g.errCount, g.nodes.filter { it.errs.isNotEmpty() }.joinToString { "${it.cell}: ${it.errs}" })
                     val v = check(g, level)
-                    assertTrue(v.solved, fmt(v)); assertEquals(0, v.skips, fmt(v))
+                    assertTrue(v.solved, fmt(v))
                 }
             }
             netRefs[level.name]?.let { make ->
                 tests += DynamicTest.dynamicTest("L${li + 1} ${level.name} (network)") {
                     val v = check(make(), level)
-                    assertTrue(v.solved, fmt(v)); assertEquals(0, v.skips, fmt(v))
+                    assertTrue(v.solved, fmt(v))
                 }
             }
             if (tests.isEmpty()) tests += DynamicTest.dynamicTest("L${li + 1} has a reference") { throw AssertionError("no reference solution") }
@@ -249,24 +249,16 @@ class BrokenLayoutTest {
         g to A
     }
 
-    @Test fun `a jammed output is skipped and the open one carries everything`() {
+    @Test fun `a dead end piles marbles up and holds nothing else up`() {
         val (g, iA) = deadEnd()
         val s = Sim(g, 2)
         repeat(400) { s.step() }
         val w0 = s.snap()
         repeat(400) { s.step() }
         val share = (s.n[iA].sunk - w0.sunk[iA]).toDouble() / (s.emitted - w0.emitted)
-        assertTrue(abs(share - 1) < 0.01 && s.skips > 0, "share $share skips ${s.skips}")
-    }
-
-    @Test fun `a dead end doesn't hold the input up once it counts as jammed`() {
-        val (g, _) = deadEnd()
-        val s = Sim(g, 2)
-        repeat(400) { s.step() }
-        val w0 = s.snap()
-        repeat(2000) { s.step() }
-        val thr = (s.emitted - w0.emitted) / 1000.0
-        assertTrue(thr > 0.95, "throughput $thr")
+        assertTrue(abs(share - 0.5) < 0.01, "share $share")
+        assertEquals(400 / 2, s.emitted - w0.emitted, "the input sends on time")
+        assertTrue(s.n.first { it.kind == Kind.MERGE }.items.size > 100, "the dead end's pile grows")
     }
 }
 
@@ -384,8 +376,8 @@ class FairnessTest {
         val t = tiles(twoThirds)
         for (rate in listOf(2, 1)) {
             val m = measure(t, rate)
-            assertTrue(abs(m.share(0) - 2.0 / 3) < 0.01 && abs(m.share(1) - 1.0 / 3) < 0.01 && m.skips == 0,
-                "rate $rate: left ${m.share(0)} right ${m.share(1)} skips ${m.skips}")
+            assertTrue(abs(m.share(0) - 2.0 / 3) < 0.01 && abs(m.share(1) - 1.0 / 3) < 0.01,
+                "rate $rate: left ${m.share(0)} right ${m.share(1)}")
         }
         val level = Level("2/3", 2, listOf(Frac(1, 3), Frac(2, 3)))
         assertTrue(check(buildGraph(t, level), level).solved)
@@ -429,10 +421,10 @@ class RandomLevelTest {
     }
 
     @TestFactory
-    fun `every random target has a solution that passes Check with no jams`(): List<DynamicTest> = RANDOM_TARGETS.map { f ->
+    fun `every random target has a solution that passes Check`(): List<DynamicTest> = RANDOM_TARGETS.map { f ->
         DynamicTest.dynamicTest("$f") {
             val v = check(solution(f), Level("random", 2, listOf(f)))
-            assertTrue(v.solved, fmt(v)); assertEquals(0, v.skips, fmt(v))
+            assertTrue(v.solved, fmt(v))
         }
     }
 
@@ -445,21 +437,40 @@ class RandomLevelTest {
     }
 }
 
-class WaitTest {
-    @Test fun `a clean split never waits`() {
-        val s = Sim(buildGraph(tiles(HALVES), HALF), 2)
-        repeat(500) { s.step() }
-        assertEquals(0, s.waits.sum()); assertEquals(0, s.turnAways.sum())
+class StackTest {
+    @Test fun `marbles that meet travel on together in one cell`() {
+        // two full belts into one converger: every tick both marbles pass it and leave side by side
+        val level = Level("pile", listOf(Frac(1, 1), Frac(1, 1)), listOf(Frac(2, 1)), false)
+        val g = buildGraph(tiles("IR CB IL2\n.. TB .."), level)
+        val s = Sim(g, level)
+        repeat(50) { s.step() }
+        val below = g.idx.getValue(Cell(1, 1))
+        assertEquals(2, s.n[below].items.size)
+        assertEquals(2, s.ghosts.size)
+        assertEquals(2, s.deepest)
     }
 
-    @Test fun `a loop into a full-belt input holds marbles up at the converger`() {
-        val g = buildGraph(tiles("IR CR SL6 SL6\n.. RT TL .."), levelNamed("Full belt"))
-        val s = Sim(g, 1)
-        repeat(500) { s.step() }
-        val merge = g.idx.getValue(Cell(1, 0))
-        assertTrue(s.turnAways[merge] > 0)
-        assertTrue(s.blocked > 0)
-        assertEquals(s.blocked, s.waits[g.nodes.indexOfFirst { it.kind == Kind.SRC }], "the input waits whenever it's held up")
+    @Test fun `a splitter deals a pile in turns, several at once`() {
+        // a pile of two reaching a 2-way splitter leaves one marble by each side on the same tick
+        val g = Net().run {
+            val i1 = add(Kind.SRC, 0); val i2 = add(Kind.SRC, 1); val m = add(Kind.MERGE); val sp = add(Kind.SPLIT)
+            link(i1, m); link(i2, m); link(m, sp); link(sp, add(Kind.OUT, 0)); link(sp, add(Kind.OUT, 1)); g
+        }
+        val s = Sim(g, listOf(Frac(1, 1), Frac(1, 1)))
+        repeat(50) { s.step() }
+        assertEquals(2, s.ghosts.size)
+        assertEquals(setOf(1), g.exits.map { e -> s.ghosts.count { it.to == e } }.toSet())
+    }
+
+    @Test fun `every marble moves every tick`() {
+        for ((name, text) in textRefs) {
+            val level = levelNamed(name)
+            val s = Sim(buildGraph(tiles(text), level), level)
+            repeat(300) {
+                s.step()
+                for (n in s.n) for (it in n.items) assertEquals(s.tick, it.mt, name)
+            }
+        }
     }
 }
 
@@ -541,20 +552,6 @@ class CycleTest {
             val shuffled = LinkedHashMap<Cell, Tile>().apply { t.entries.shuffled(rnd).forEach { (c, x) -> put(c, x) } }
             assertEquals(first, check(buildGraph(shuffled, level), level).reasons)
         }
-    }
-
-    @Test fun `flow is 100 when no marble waits`() {
-        val level = HALF
-        val g = buildGraph(tiles(HALVES), level)
-        assertEquals(100, flowOf(g, level, findCycle(g, level)!!).score)
-    }
-
-    @Test fun `flow drops with how much marbles wait`() {
-        // two full belts into one converger: every other tick one of them waits for its turn
-        val level = Level("jam", listOf(Frac(1, 1), Frac(1, 1)), listOf(Frac(1, 1)), false)
-        val g = buildGraph(tiles("IR CB IL2"), level)
-        val f = flowOf(g, level, findCycle(g, level)!!)
-        assertTrue(f.waiting > 0); assertTrue(f.score in 1..99, "${f.score}")
     }
 }
 

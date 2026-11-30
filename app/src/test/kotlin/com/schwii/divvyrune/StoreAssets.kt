@@ -126,12 +126,10 @@ class StoreAssets {
         return g
     }
 
-    /** Runs the live simulation for about [ticks] ticks, then on to a moment the input isn't held up. */
+    /** Runs the live simulation for about [ticks] ticks. */
     private fun Game.run(ticks: Int) {
         board.speed = 16f
         repeat(ticks / 9) { board.advance(100f) }
-        var guard = 0
-        while (board.inputBlocked && guard++ < 200) board.advance(100f)   // some loops hold the input up often
     }
 
     private fun Game.tap(x: Int, y: Int) { editor.down(board.screenX(x), board.screenY(y)); editor.up(board.screenX(x), board.screenY(y)) }

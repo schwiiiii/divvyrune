@@ -8,10 +8,8 @@ import com.schwii.divvyrune.board.BoardState
 import com.schwii.divvyrune.board.Editor
 import com.schwii.divvyrune.board.Haptic
 import com.schwii.divvyrune.engine.Frac
-import com.schwii.divvyrune.engine.Flow
 import com.schwii.divvyrune.engine.Kind
 import com.schwii.divvyrune.engine.findCycle
-import com.schwii.divvyrune.engine.flowOf
 import com.schwii.divvyrune.engine.toFrac
 import com.schwii.divvyrune.engine.LEVELS
 import com.schwii.divvyrune.engine.Level
@@ -38,7 +36,7 @@ sealed interface Sheet {
      * A Check's verdict with the build's score and the level's best (updated if this run solved it); [next] offers
      * the next level, [save] (in the builder, once solved) saving the design as a custom level.
      */
-    class Result(val verdict: Verdict, val metrics: Metrics, val flow: Flow?, val best: Best?, val next: Boolean, val save: Boolean = false) : Sheet
+    class Result(val verdict: Verdict, val metrics: Metrics, val best: Best?, val next: Boolean, val save: Boolean = false) : Sheet
     data object Levels : Sheet
     data object Text : Sheet
     /** The builder's settings: input rate, targets, 3-way splits. */
@@ -219,12 +217,9 @@ class Game(
 
     private fun showResult(v: Verdict) {
         val m = metricsOf(board.tiles, board.lib)
-        // a build that runs gets its flow measured over one loop; one that can't run has none
-        val cycle = if (board.sol.ok && board.graph.errCount == 0) findCycle(board.graph, level) else null
-        val flow = cycle?.let { flowOf(board.graph, level, it) }
-        val best = saves.recordCheck(level.name, m, flow?.score, v.solved)
+        val best = saves.recordCheck(level.name, m, v.solved)
         if (v.solved) board.lib = saves.lib
-        sheet = Sheet.Result(v, m, flow, best, next = v.solved && levelIndex < LEVELS.lastIndex, save = v.solved && inBuilder && draft.problem() == null)
+        sheet = Sheet.Result(v, m, best, next = v.solved && levelIndex < LEVELS.lastIndex, save = v.solved && inBuilder && draft.problem() == null)
     }
 
     // ---------- sheets ----------
@@ -307,7 +302,8 @@ class Game(
         val swaps = board.tiles.filterValues { it.kind == Kind.MACHINE && it.ref != null && outdated(it.ref!!) }.mapNotNull { (c, t) ->
             val m = saves.machine(t.ref!!) ?: return@mapNotNull null
             val b = saves.best(m.level!!) ?: return@mapNotNull null
-            val now = when (m.best.firstOrNull()) { "smallest area" -> b.areaBuild; "best flow" -> b.flowBuild; else -> b.piecesBuild } ?: return@mapNotNull null
+            // a machine best only at flow (no longer measured) moves to the fewest pieces
+            val now = when (m.best.firstOrNull { it != "best flow" }) { "smallest area" -> b.areaBuild; else -> b.piecesBuild } ?: return@mapNotNull null
             if (sides(now) != sides(t.ref!!)) null else c to t.copy(ref = now)
         }
         if (swaps.isEmpty()) return

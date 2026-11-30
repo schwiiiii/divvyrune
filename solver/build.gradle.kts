@@ -28,10 +28,3 @@ tasks.register<JavaExec>("baselines") {
     mainClass.set("com.schwii.divvyrune.solver.BaselinesKt")
     args(rootProject.file("app/src/main/assets/baselines.json").absolutePath)
 }
-
-tasks.register<JavaExec>("beltLab") {
-    description = "Runs many solver builds through today's sim and the unlimited-belt experiment and writes the belt lab's data"
-    classpath = sourceSets["main"].runtimeClasspath
-    mainClass.set("com.schwii.divvyrune.solver.BeltLabKt")
-    args(providers.gradleProperty("labOut").getOrElse(layout.buildDirectory.file("belt-lab/belt-lab.json").get().asFile.absolutePath))
-}

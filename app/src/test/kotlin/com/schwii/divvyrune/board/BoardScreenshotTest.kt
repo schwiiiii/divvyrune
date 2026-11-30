@@ -74,4 +74,14 @@ class BoardScreenshotTest {
         assertTrue((0 until 200).any { wavy.getPixel(w / 2 - 300 + it * 3, h / 2) != calm.getPixel(w / 2 - 300 + it * 3, h / 2) })
         assertTrue(wavy.getPixel(0, 0) == calm.getPixel(0, 0))
     }
+
+    @Test fun warbleWire() {
+        // the wireframe look rippled, zoomed out as in play: every line stays joined to the next
+        com.schwii.divvyrune.wood.Look.wire = true
+        try {
+            val tiles = decodeGrid(".. .. .. .. IB ..\n.. BR CB5 RL TL ..\nRB SR6 ST7 SL6 LB ..\nTB .. CB6 TL TB ..\nTR CB5 CL3 SR3 TL ..\n.. CB6 RL ST7 LR LR\n.. CB6 RL TL .. ..").tiles!!
+            val s = BoardState(LEVELS.last(), tiles, density).apply { z = 40 * density; playing = false; warbleTo(1f, 0.15f); repeat(100) { advance(100f) } }
+            render(s, 40, "board-warble-wire", still = false)
+        } finally { com.schwii.divvyrune.wood.Look.wire = false }
+    }
 }

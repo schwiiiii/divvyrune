@@ -309,11 +309,25 @@ open class Painter(private val labelFace: Typeface = Fonts.label, private val la
         hollow(c, x, y, z * 0.2f, false)
     }
 
-    /** A block where marbles are being held up: a red wash, stronger the more often lately ([heat], 0–1). */
-    open fun heatGlow(c: Canvas, x: Float, y: Float, z: Float, heat: Float) {
-        val h = z * 0.5f
-        fill.color = rgba(192, 84, 74, (0.12 + 0.45 * heat.coerceIn(0f, 1f)))
-        rect.set(x - h, y - h, x + h, y + h); c.drawRect(rect, fill)
+    /**
+     * A ring spreading from a marble that just sounded, like a drop landing in water: [t] from 0 (just sounded) to 1
+     * (gone); a second, fainter ring follows the first. [alpha] is how bright it starts.
+     */
+    open fun ripple(c: Canvas, x: Float, y: Float, z: Float, t: Float, color: Int, alpha: Float) =
+        rings(c, x, y, chan(z) * 0.5f, chan(z) * 0.5f * 3.4f, t, color, alpha, max(1.2f * unit, chan(z) * 0.16f))
+
+    /** Rings from radius [r0] out to [r1] over [t], [w] wide at first, thinning and fading as they go. */
+    protected fun rings(c: Canvas, x: Float, y: Float, r0: Float, r1: Float, t: Float, color: Int, alpha: Float, w: Float) {
+        for ((lag, bright) in listOf(0f to 1f, 0.28f to 0.5f)) {
+            val u = ((t - lag) / (1 - lag)).coerceIn(0f, 1f)
+            if (u <= 0f || u >= 1f) continue
+            val e = 1 - (1 - u) * (1 - u) * (1 - u)   // fast, then slowing, as a ripple does
+            stroke.color = color
+            stroke.alpha = (alpha * bright * (1 - u) * (1 - u) * 255).toInt().coerceIn(0, 255)
+            stroke.strokeWidth = w * (1 - 0.7f * u)
+            c.drawCircle(x, y, r0 + (r1 - r0) * e, stroke)
+        }
+        stroke.alpha = 255
     }
 
     /** A soft flash of [color] where a sound just played: a disc of radius [r], fading with [alpha]. */
@@ -326,7 +340,7 @@ open class Painter(private val labelFace: Typeface = Fonts.label, private val la
     }
 
     /** A clear glass marble with its shadow, as wide as the channels of a cell [z] across; [alpha] fades it out. */
-    open fun marble(c: Canvas, x: Float, y: Float, z: Float, alpha: Float = 1f, waiting: Boolean = false) {
+    open fun marble(c: Canvas, x: Float, y: Float, z: Float, alpha: Float = 1f) {
         val r = chan(z) * 0.5f   // it fills the channel it rolls in
         val a = (alpha * 255).toInt().coerceIn(0, 255)
         fill.color = rgba(50, 30, 15, 0.25); fill.alpha = (fill.alpha * alpha).toInt()
@@ -335,8 +349,6 @@ open class Painter(private val labelFace: Typeface = Fonts.label, private val la
             floatArrayOf(0.04f, 0.25f, 0.75f), Shader.TileMode.CLAMP))
         fill.alpha = a
         c.drawCircle(x, y, r, fill); fill.shader = null; fill.alpha = 255
-        // a marble that couldn't move on this tick wears a red rim
-        if (waiting) { stroke.color = rgba(192, 84, 74, 0.95); stroke.strokeWidth = max(1.5f, r * 0.3f); c.drawCircle(x, y, r * 1.08f, stroke) }
     }
 
     /** The belt being drawn: a soft stroke through cell centres, [color] red when it can't be placed. */

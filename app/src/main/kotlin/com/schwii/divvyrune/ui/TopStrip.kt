@@ -132,7 +132,6 @@ private fun Readouts(board: BoardState) {
                     tag = level.inputLabel(k), tagColor = Src,
                     value = f3(board.inputRate(k) ?: 0.0),
                     note = "rate $r",
-                    blocked = board.inputBlocked(k),
                 )
             }
             level.out.forEachIndexed { id, tg ->
@@ -155,17 +154,17 @@ private val MIN_CARD: Dp = 84.dp
 @Composable
 private fun ReadCard(
     modifier: Modifier, tag: String, tagColor: Color, value: String, note: String,
-    blocked: Boolean = false, spark: List<Float>? = null, target: Float? = null, top: Float = 1f,
+    spark: List<Float>? = null, target: Float? = null, top: Float = 1f,
 ) {
     val shape = RoundedCornerShape(6.dp)
     Column(
-        modifier.background(Raise, shape).then(if (blocked) Modifier.border(1.dp, Bad, shape) else Modifier)
+        modifier.background(Raise, shape)
             .padding(horizontal = 8.dp, vertical = 4.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(tag, style = Body, color = tagColor, fontWeight = FontWeight.Bold, fontSize = 12.sp)
             Column {
-                Text(value, style = BodyTnum, color = if (blocked) Bad else Ink, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
+                Text(value, style = BodyTnum, color = Ink, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
                 Text(note, style = BodyTnum, color = Dim, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }

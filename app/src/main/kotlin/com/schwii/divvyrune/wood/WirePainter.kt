@@ -150,15 +150,11 @@ class WirePainter : Painter() {
         c.drawRect(l, t, r, b, line); line.pathEffect = null
     }
 
-    override fun heatGlow(c: Canvas, x: Float, y: Float, z: Float, heat: Float) {
-        val h = z * 0.5f
-        fill.color = rgba(255, 107, 94, 0.08 + 0.3 * heat.coerceIn(0f, 1f))
-        rect.set(x - h, y - h, x + h, y + h); c.drawRect(rect, fill)
-    }
+    override fun ripple(c: Canvas, x: Float, y: Float, z: Float, t: Float, color: Int, alpha: Float) =
+        rings(c, x, y, 3.4f * unit, 3.4f * unit * 4.5f, t, color, alpha, 1.4f * unit)
 
-    override fun marble(c: Canvas, x: Float, y: Float, z: Float, alpha: Float, waiting: Boolean) {
+    override fun marble(c: Canvas, x: Float, y: Float, z: Float, alpha: Float) {
         fill.color = rgba(191, 233, 255, alpha.toDouble())
         c.drawCircle(x, y, 3.4f * unit, fill)   // the same size on screen at every zoom, like the lines
-        if (waiting) { line.color = Palette.bad; line.strokeWidth = 1.4f * unit; c.drawCircle(x, y, 4.8f * unit, line) }
     }
 }

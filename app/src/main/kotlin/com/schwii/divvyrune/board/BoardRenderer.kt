@@ -189,19 +189,13 @@ class BoardRenderer(
         // the warble: while the flange sweeps, the board ripples with it, a few pixels at most
         amp = if (bare || reduceMotion) 0f else s.warble * WARBLE * s.z
         theta = 2 * Math.PI * s.warblePhase
+        viewW = w.toFloat(); viewH = h.toFloat()
         if (amp > 0.2f) drawWarped(c, layer!!, w, h) else { amp = 0f; c.drawBitmap(layer!!, 0f, 0f, null) }
         if (bare) { painter.still = false; return }   // the icon: just the lines
         val nodes = s.graph.nodes
         val sim = s.sim
         val lay = lay()
         val a = s.alpha
-        // where marbles have been held up lately: a red glow, and a red ring on convergers turning them away
-        nodes.forEachIndexed { i, n ->
-            if (n.kind == Kind.OUT || n.kind == Kind.MACHINE) return@forEachIndexed
-            val x = lay.x(i); val y = lay.y(i); val z = lay.size(i)
-            s.heat.getOrNull(i)?.takeIf { it > 0.03f }?.let { h -> warped(c, x, y) { painter.heatGlow(c, x, y, z, h) } }
-            if (!n.inside) s.turnHeat.getOrNull(i)?.takeIf { it > 0.05f }?.let { h -> warped(c, x, y) { painter.outline(c, x, y, z, Palette.bad, max(1f, z * 0.06f) * (0.4f + h)) } }
-        }
         // what just sounded: the piece flashes in its sound's colour, as big and bright as it was loud
         val now = s.clockMs
         for ((i, p) in s.piecePulses) {
@@ -215,7 +209,7 @@ class BoardRenderer(
         // tick) keeps its branch open until it has left; then the splitter shows where the next one goes.
         val leaving = HashMap<Int, Int>()
         if (a < 0.5f) {
-            sim.n.forEachIndexed { j, sn -> sn.item?.let { if (it.pf != j) leaving[it.pf] = j } }
+            sim.n.forEachIndexed { j, sn -> for (it in sn.items) if (it.pf != j) leaving[it.pf] = j }
             for (g in sim.ghosts) leaving[g.from] = g.to
         }
         sim.n.forEachIndexed { i, sn ->
@@ -230,18 +224,24 @@ class BoardRenderer(
             s.flipperAngles[i] = ang
             if (list.size > 1 || painter is WirePainter) warped(c, lay.x(i), lay.y(i)) { painter.turn(c, lay.x(i), lay.y(i), lay.size(i), nodes[i].tile, active, ang, list.map { s.sideTo(i, it) }) }
         }
-        // marbles: the first half of a tick finishes the old cell's route, the second half starts the new one
+        // marbles: the first half of a tick finishes the old cell's route, the second half starts the new one. Marbles
+        // sharing a route (a pile travelling together) string out along it, a little apart.
         sim.n.forEachIndexed { i, sn ->
-            val it = sn.item ?: return@forEachIndexed
-            val p = when {
-                it.pf == i -> lay.at(i, it.curIn, s.exitSide(i), 0.5f)
-                a < 0.5f -> lay.at(it.pf, it.prevIn, s.sideTo(it.pf, i), 0.5f + a)
-                else -> lay.at(i, it.curIn, s.exitSide(i), a - 0.5f)
-            }
-            val sz = if (a < 0.5f && it.pf != i) lay.size(it.pf) else lay.size(i)
-            warped(c, p[0], p[1]) {
-                marbleFlash(c, it.id, p[0], p[1], sz, now)
-                painter.marble(c, p[0], p[1], sz, waiting = sim.waiting[i])
+            if (sn.items.isEmpty()) return@forEachIndexed
+            val routes = sn.items.indices.groupBy { k -> sn.items[k].pf * 8 + if (a < 0.5f) 0 else s.exitSide(i, k) + 1 }
+            for (ks in routes.values) ks.forEachIndexed { q, k ->
+                val it = sn.items[k]
+                val off = (q - (ks.size - 1) / 2f) * PILE_GAP
+                val p = when {
+                    it.pf == i -> lay.at(i, it.curIn, s.exitSide(i, k), (0.5f + off).coerceIn(0.05f, 0.95f))
+                    a < 0.5f -> lay.at(it.pf, it.prevIn, s.sideTo(it.pf, i), (0.5f + a + off).coerceIn(0.05f, 1f))
+                    else -> lay.at(i, it.curIn, s.exitSide(i, k), (a - 0.5f + off).coerceIn(0f, 0.95f))
+                }
+                val sz = if (a < 0.5f && it.pf != i) lay.size(it.pf) else lay.size(i)
+                warped(c, p[0], p[1]) {
+                    painter.marble(c, p[0], p[1], sz)
+                    marbleFlash(c, it.id, p[0], p[1], sz, now)
+                }
             }
         }
         for (g in sim.ghosts) {
@@ -249,8 +249,8 @@ class BoardRenderer(
             else lay.at(g.to, s.sideTo(g.to, g.from), NONE, a - 0.5f)
             val fade = if (a < 0.5f) 1f else max(0f, 1f - (a - 0.5f) * 2)
             warped(c, p[0], p[1]) {
-                marbleFlash(c, g.id, p[0], p[1], lay.size(g.from), now, fade)
                 painter.marble(c, p[0], p[1], lay.size(g.from), fade)
+                marbleFlash(c, g.id, p[0], p[1], lay.size(g.from), now)
             }
         }
         editor?.let { drawOverlays(c, it) }
@@ -260,6 +260,14 @@ class BoardRenderer(
     private var amp = 0f
     private var theta = 0.0
     private var mesh = FloatArray(0)
+    private var viewW = 0f
+    private var viewH = 0f
+    /** The mesh's cell size this frame; the ripple eases out over two of them at the screen's edges. */
+    private var meshStep = 12f
+    private val meshPaint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG or android.graphics.Paint.ANTI_ALIAS_FLAG)
+
+    /** How much of the ripple reaches ([x], [y]): all of it, easing to none at the screen's edges. */
+    private fun edge(x: Float, y: Float) = min(1f, min(min(x, viewW - x), min(y, viewH - y)) / (2 * meshStep)).coerceAtLeast(0f)
 
     /**
      * How far the ripple moves the point at ([x], [y]): a slow wave across the rows sways it sideways, a longer one
@@ -269,40 +277,45 @@ class BoardRenderer(
     private fun warpX(y: Float) = amp * sin(2 * Math.PI * (y - state.oy) / (state.z * 3.1) + theta).toFloat()
     private fun warpY(x: Float) = amp * 0.6f * sin(2 * Math.PI * (x - state.ox) / (state.z * 3.9) - theta).toFloat()
 
-    /** Draws [block] moved with the ripple at ([x], [y]), so what moves stays on its channel. */
+    /**
+     * Draws [block] moved with the ripple at ([x], [y]) exactly as the mesh moves the board there, edges included, so
+     * what moves stays on its channel and the lines stay joined.
+     */
     private inline fun warped(c: Canvas, x: Float, y: Float, block: () -> Unit) {
         if (amp == 0f) { block(); return }
-        c.save(); c.translate(warpX(y), warpY(x)); block(); c.restore()
+        val f = edge(x, y)
+        c.save(); c.translate(warpX(y) * f, warpY(x) * f); block(); c.restore()
     }
 
     /** The table and blocks through a mesh rippled by [warpX] and [warpY]; still at the screen's edges. */
     private fun drawWarped(c: Canvas, bmp: Bitmap, w: Int, h: Int) {
         val step = max(12f, state.z * 0.4f)
-        val cols = (w / step).toInt().coerceIn(4, 64); val rows = (h / step).toInt().coerceIn(4, 96)
+        meshStep = step
+        // fine enough that the straight edges between its points don't show on thin lines
+        val cols = (w / step).toInt().coerceIn(4, 96); val rows = (h / step).toInt().coerceIn(4, 160)
         val n = (cols + 1) * (rows + 1) * 2
         if (mesh.size != n) mesh = FloatArray(n)
         var k = 0
-        val fade = 2 * step   // the ripple eases out towards the screen's edges
         for (j in 0..rows) {
             val y = h * j / rows.toFloat()
             val dx = warpX(y)
             for (i in 0..cols) {
                 val x = w * i / cols.toFloat()
-                val f = min(1f, min(min(x, w - x), min(y, h - y)) / fade)
+                val f = edge(x, y)
                 mesh[k++] = x + dx * f
                 mesh[k++] = y + warpY(x) * f
             }
         }
-        c.drawBitmapMesh(bmp, cols, rows, mesh, 0, null, 0, null)
+        // filtered: drawn unfiltered, the board's thin lines lose pixels where the mesh shifts them part of a pixel
+        c.drawBitmapMesh(bmp, cols, rows, mesh, 0, null, 0, meshPaint)
     }
 
-    /** The marble that just made a sound catches the light in its sound's colour. */
-    private fun marbleFlash(c: Canvas, id: Int, x: Float, y: Float, z: Float, now: Float, fade: Float = 1f) {
+    /** The marble that just made a sound sends out a ring in its sound's colour, like a drop landing in water. */
+    private fun marbleFlash(c: Canvas, id: Int, x: Float, y: Float, z: Float, now: Float) {
         val p = state.marblePulses[id] ?: return
         val age = now - p.at
         if (age < 0f || age > MARBLE_PULSE_MS) return
-        val t = age / MARBLE_PULSE_MS
-        painter.pulse(c, x, y, z * 0.16f * (1.6f + min(1.2f, p.gain * 5f)), pulseColor(p.role), (1 - t) * 0.85f * fade)
+        painter.ripple(c, x, y, z, age / MARBLE_PULSE_MS, pulseColor(p.role), min(1f, 0.45f + p.gain * 3f))
     }
 
     /** Selection, the belt being drawn, the selection box, lifted pieces and a tray chip's landing spot. */
@@ -368,13 +381,15 @@ private const val WARBLE = 0.04f
 
 /** How long a piece's flash lasts, and a marble's. */
 private const val PULSE_MS = 350f
-private const val MARBLE_PULSE_MS = 300f
+private const val MARBLE_PULSE_MS = 650f
 
-/** Each sound's flash colour: splits gold, ways out green, waits red, joins and inputs a light highlight (white on wireframe). */
+/** How far apart marbles sharing a route string out, as a share of a cell's route. */
+private const val PILE_GAP = 0.2f
+
+/** Each sound's flash colour: splits gold, ways out green, joins, piles and inputs a light highlight (white on wireframe). */
 private fun pulseColor(r: com.schwii.divvyrune.sound.Role): Int = when (r) {
     com.schwii.divvyrune.sound.Role.SPLIT -> Palette.stainSrc
     com.schwii.divvyrune.sound.Role.VANISH -> Palette.stainOut
-    com.schwii.divvyrune.sound.Role.WAIT -> Palette.bad
-    com.schwii.divvyrune.sound.Role.JOIN, com.schwii.divvyrune.sound.Role.APPEAR ->
+    com.schwii.divvyrune.sound.Role.JOIN, com.schwii.divvyrune.sound.Role.APPEAR, com.schwii.divvyrune.sound.Role.STACK ->
         if (com.schwii.divvyrune.wood.Look.wire) Palette.ink else android.graphics.Color.rgb(0xff, 0xf6, 0xe0)
 }

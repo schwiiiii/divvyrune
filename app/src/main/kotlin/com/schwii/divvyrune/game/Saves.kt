@@ -21,27 +21,26 @@ import kotlinx.serialization.json.Json
 
 /**
  * A level's best solves, each metric on its own (they can come from different builds): fewest [pieces], smallest
- * footprint [area], highest [flow]; -1 where none is known yet. [piecesBuild], [areaBuild] and [flowBuild] are the
- * builds that set them, by machine name: the level's machines.
+ * footprint [area]; -1 where none is known yet. [piecesBuild] and [areaBuild] are the builds that set them, by machine
+ * name: the level's machines.
  */
 @Serializable data class Best(
-    val pieces: Int = -1, val area: Int = -1, val flow: Int = -1,
-    val piecesBuild: String? = null, val areaBuild: String? = null, val flowBuild: String? = null,
+    val pieces: Int = -1, val area: Int = -1,
+    val piecesBuild: String? = null, val areaBuild: String? = null,
 ) {
-    /** With a solve of metrics [m], flow [f] by the build named [build]: each metric it betters (or ties first) takes it. */
-    fun with(m: Metrics, f: Int?, build: String? = null): Best {
+    /** With a solve of metrics [m] by the build named [build]: each metric it betters (or ties first) takes it. */
+    fun with(m: Metrics, build: String? = null): Best {
         val p = pieces < 0 || m.pieces < pieces
         val a = area < 0 || m.area < area
-        val fl = f != null && f > flow
         return Best(
-            if (p) m.pieces else pieces, if (a) m.area else area, if (fl) f!! else flow,
-            if (p) build ?: piecesBuild else piecesBuild, if (a) build ?: areaBuild else areaBuild, if (fl) build ?: flowBuild else flowBuild,
+            if (p) m.pieces else pieces, if (a) m.area else area,
+            if (p) build ?: piecesBuild else piecesBuild, if (a) build ?: areaBuild else areaBuild,
         )
     }
 
-    /** The level's machines with what each is best at, in order: fewest pieces, smallest area, best flow. */
+    /** The level's machines with what each is best at, in order: fewest pieces, smallest area. */
     val machines: List<Pair<String, List<String>>> get() =
-        listOf("fewest pieces" to piecesBuild, "smallest area" to areaBuild, "best flow" to flowBuild)
+        listOf("fewest pieces" to piecesBuild, "smallest area" to areaBuild)
             .filter { it.second != null }.groupBy({ it.second!! }, { it.first }).toList()
 }
 
@@ -51,8 +50,8 @@ import kotlinx.serialization.json.Json
  */
 @Serializable data class MachineSave(val code: String, val level: String? = null, val best: List<String> = emptyList())
 
-/** The build's metrics at its last Check, solved or not; [flow] -1 when the build couldn't run. */
-@Serializable data class Checked(val pieces: Int = -1, val area: Int = -1, val solved: Boolean = false, val flow: Int = -1)
+/** The build's metrics at its last Check, solved or not. */
+@Serializable data class Checked(val pieces: Int = -1, val area: Int = -1, val solved: Boolean = false)
 
 /**
  * A level's build, as its text code; its best scores and the build that last solved it, once solved; and the
@@ -165,8 +164,8 @@ class Saves(private val store: SaveStore) {
             if (b == null || b.pieces < 0 || b.piecesBuild != null || sol.isNullOrBlank()) return@mapValues l
             val code = decodeGrid(sol).tiles?.let { encodeLine(it) } ?: return@mapValues l
             val h = machineHash(code)
-            machines = machines + (h to MachineSave(code, name, listOf("fewest pieces", "smallest area", "best flow")))
-            l.copy(best = b.copy(piecesBuild = h, areaBuild = h, flowBuild = h))
+            machines = machines + (h to MachineSave(code, name, listOf("fewest pieces", "smallest area")))
+            l.copy(best = b.copy(piecesBuild = h, areaBuild = h))
         }
         return d.copy(levels = levels, machines = machines)
     }
@@ -204,13 +203,13 @@ class Saves(private val store: SaveStore) {
      * Records a Check of the named level's current build; returns the level's best afterwards. A solve that sets a
      * best joins the machines, named by its build.
      */
-    fun recordCheck(name: String, m: Metrics, flow: Int?, solved: Boolean): Best? {
+    fun recordCheck(name: String, m: Metrics, solved: Boolean): Best? {
         val l = level(name)
-        val checked = Checked(m.pieces, m.area, solved, flow ?: -1)
+        val checked = Checked(m.pieces, m.area, solved)
         if (!solved) { put(data.copy(levels = data.levels + (name to l.copy(checked = checked)))); return l.best }
         val code = decodeGrid(l.build).tiles?.let { encodeLine(it) } ?: l.build
         val hash = machineHash(code)
-        val best = (l.best ?: Best()).with(m, flow, hash)
+        val best = (l.best ?: Best()).with(m, hash)
         val nl = l.copy(best = best, solution = l.build, checked = checked)
         val at = best.machines.firstOrNull { it.first == hash }?.second
         put(data.copy(levels = data.levels + (name to nl), machines = if (at != null) data.machines + (hash to MachineSave(code, name, at)) else data.machines))
