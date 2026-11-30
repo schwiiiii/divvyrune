@@ -4,7 +4,7 @@ import com.schwii.divvyrune.engine.Cycle
 import com.schwii.divvyrune.engine.Graph
 import com.schwii.divvyrune.engine.Kind
 import com.schwii.divvyrune.engine.Level
-import com.schwii.divvyrune.engine.Sim
+import com.schwii.divvyrune.engine.Traffic
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cbrt
@@ -132,7 +132,7 @@ class Tide(val key: String, val glyph: Int, val prime: Int, val period: Double, 
 class Score(private val random: Random = Random.Default) {
     private val tone = HashMap<Int, Int>()   // each marble's index into the chord's notes
     private val born = HashMap<Int, Int>()   // the tick each marble appeared
-    private var sim: Sim? = null
+    private var sim: Traffic? = null
     private var graph: Graph? = null
     private var cycle: Cycle? = null
     private var levelKey = ""
@@ -184,12 +184,12 @@ class Score(private val random: Random = Random.Default) {
     fun layerGain(i: Int): Float = tides.getOrNull(BG.size + i)?.let { smooth(0.32, 0.68, 0.5 + 0.5 * it.value).toFloat() } ?: 0f
 
     /**
-     * One tick: [sim] has just stepped. Level [number] of [count] sets the key and mode; [exitRight] says whether the way
+     * One tick: [sim] has just stepped (today's Sim, or any other [Traffic]). Level [number] of [count] sets the key and mode; [exitRight] says whether the way
      * out at a node is right now; [tickSeconds] is how long a tick lasts at the current speed. Returns the notes to play;
      * [mix] has the effects' targets and [flashes] what sounded.
      */
     fun tick(
-        sim: Sim, graph: Graph, level: Level, cycle: Cycle?, number: Int, count: Int, exitRight: (Int) -> Boolean,
+        sim: Traffic, graph: Graph, level: Level, cycle: Cycle?, number: Int, count: Int, exitRight: (Int) -> Boolean,
         wire: Boolean, tickSeconds: Float, maxVoices: Int = Recipe.MAX_VOICES,
     ): List<Note> {
         if (sim !== this.sim) { tone.clear(); born.clear(); this.sim = sim }
@@ -229,34 +229,34 @@ class Score(private val random: Random = Random.Default) {
         val hits = max(1, min(bar - 1, exits.size + splitters))
         val accent = step * hits % bar < hits
         val raw = ArrayList<Raw>()
-        sim.n.forEachIndexed { i, sn ->
-            val it = sn.item ?: return@forEachIndexed
-            if (it.mt != tk || it.pf == i) return@forEachIndexed
-            val from = sim.n[it.pf]
+        val nodes = graph.nodes
+        for (h in sim.hops) {
+            val i = h.to
+            val from = nodes[h.from]
             var t: Int
             if (from.kind == Kind.SRC) {
-                t = wrapTone(from.id * 2)
-                born[it.id] = tk
-                if (accent) raw += Raw(Role.APPEAR, pitch(Role.APPEAR, t, from.id, it.pf), it.pf, it.id)
+                t = wrapTone(from.inputId * 2)
+                born[h.id] = tk
+                if (accent) raw += Raw(Role.APPEAR, pitch(Role.APPEAR, t, from.inputId, h.from), h.from, h.id)
             } else {
-                t = tone[it.id] ?: 0
+                t = tone[h.id] ?: 0
                 if (from.kind == Kind.SPLIT) {
                     val k = from.succ.size
                     val b = from.succ.indexOf(i)
                     t = splitMove(t, k, b)
-                    if (b == k - 1) raw += Raw(Role.SPLIT, pitch(Role.SPLIT, t, b, it.pf), it.pf, it.id)   // once a round
+                    if (b == k - 1) raw += Raw(Role.SPLIT, pitch(Role.SPLIT, t, b, h.from), h.from, h.id)   // once a round
                 }
             }
-            tone[it.id] = t
-            if (sn.kind == Kind.MERGE && sn.pred.indexOf(it.pf) == 0) raw += Raw(Role.JOIN, pitch(Role.JOIN, t, 0, i), i, it.id)
+            tone[h.id] = t
+            if (nodes[i].kind == Kind.MERGE && nodes[i].pred.indexOf(h.from) == 0) raw += Raw(Role.JOIN, pitch(Role.JOIN, t, 0, i), i, h.id)
         }
         for (g in sim.ghosts) {
-            val from = sim.n[g.from]
+            val from = nodes[g.from]
             val ex = exits.indexOf(g.to)
             if (g.item == null) {
                 // straight from an input to a way out
-                val t = wrapTone(from.id * 2)
-                if (accent) raw += Raw(Role.APPEAR, pitch(Role.APPEAR, t, from.id, g.from), g.from, g.id)
+                val t = wrapTone(from.inputId * 2)
+                if (accent) raw += Raw(Role.APPEAR, pitch(Role.APPEAR, t, from.inputId, g.from), g.from, g.id)
                 raw += Raw(Role.VANISH, pitch(Role.VANISH, t, ex, g.to), g.to, g.id)
                 continue
             }
@@ -270,10 +270,9 @@ class Score(private val random: Random = Random.Default) {
             }
             raw += Raw(Role.VANISH, pitch(Role.VANISH, t, ex, g.to), g.to, g.id)
         }
-        sim.waiting.forEachIndexed { i, w ->
-            if (!w || i >= sim.n.size) return@forEachIndexed
-            val item = sim.n[i].item
-            raw += Raw(Role.WAIT, pitch(Role.WAIT, item?.let { tone[it.id] } ?: 0, 0, i), i, item?.id ?: -1)
+        for ((i, id) in sim.held) {
+            if (i >= nodes.size) continue
+            raw += Raw(Role.WAIT, pitch(Role.WAIT, if (id >= 0) tone[id] ?: 0 else 0, 0, i), i, id)
         }
 
         // the mix: sounds come in one at a time; repeats merge; only the loudest few sound

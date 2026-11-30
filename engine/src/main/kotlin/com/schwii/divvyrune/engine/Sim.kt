@@ -32,7 +32,7 @@ class Ghost(val id: Int, val from: Int, val to: Int, val item: Item?)
 class Snapshot(val tick: Int, val emitted: Int, val blocked: Int, val skips: Int, val sunk: IntArray, val emittedBy: IntArray = IntArray(0))
 
 /** The tick simulation. Every step moves each marble at most one cell; a cell holds at most one marble. */
-class Sim(g: Graph, val rates: List<Frac>) {
+class Sim(g: Graph, val rates: List<Frac>) : Traffic {
     /** A single input sending one marble every [t] ticks. */
     constructor(g: Graph, t: Int) : this(g, listOf(Frac(1, t)))
     constructor(g: Graph, level: Level) : this(g, level.inputs)
@@ -43,12 +43,12 @@ class Sim(g: Graph, val rates: List<Frac>) {
     val src = srcs.firstOrNull() ?: -1
     /** Outputs first, then upstream: a cell empties before the one behind it tries to move in. */
     val order: List<Int>
-    var tick = 0
+    override var tick = 0
     var emitted = 0
     var blocked = 0
     var skips = 0
     var lastBlock = -1_000_000_000
-    var ghosts = listOf<Ghost>()
+    override var ghosts = listOf<Ghost>()
     /** This tick: nodes whose marble wanted to move on but couldn't, and the input if it couldn't send. */
     val waiting = BooleanArray(n.size)
     /** This tick: convergers that turned away a marble headed their way (busy with another input, or full). */
@@ -206,6 +206,12 @@ class Sim(g: Graph, val rates: List<Frac>) {
         want.forEach { mix(if (it) 1 else 0) }
         return h
     }
+
+    override val hops: List<Hop> get() = n.indices.mapNotNull { i ->
+        val it = n[i].item ?: return@mapNotNull null
+        if (it.mt != tick || it.pf == i) null else Hop(it.id, it.pf, i)
+    }
+    override val held: List<Pair<Int, Int>> get() = n.indices.filter { waiting[it] }.map { it to (n[it].item?.id ?: -1) }
 
     fun snap() = Snapshot(tick, emitted, blocked, skips, IntArray(n.size) { n[it].sunk }, emittedBy.copyOf())
 }
