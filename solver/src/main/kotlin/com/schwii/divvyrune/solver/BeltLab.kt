@@ -30,7 +30,12 @@ import kotlin.random.Random
  */
 enum class Model(val key: String) { TODAY("today"), STACK("stack"), QUEUE("queue") }
 
-class Run(val solved: Boolean, val start: Int, val loop: Int, val deepest: Int, val together: Double, val waits: Int, val why: String, val overflow: Boolean = false)
+class Run(val solved: Boolean, val start: Int, val loop: Int, val deepest: Int, val together: Double, val waits: Int, val why: String,
+    val overflow: Boolean = false, val rhythm: String = "")
+
+/** A loop's rhythm: which ways out marbles leave by, tick by tick, from wherever it starts (its least rotation). */
+private fun rhythmOf(ticks: List<String>): String =
+    if (ticks.isEmpty()) "" else ticks.indices.minOf { r -> (ticks.drop(r) + ticks.take(r)).joinToString("|") }
 
 class Cand(val net: Int, val tiles: Tiles, val code: String, val pieces: Int, val area: Int, val runs: List<Run>)
 
@@ -54,6 +59,7 @@ private fun run(g: Graph, level: Level, m: Model): Run {
     val c = c0
     // over one loop: the most marbles in one cell, how many marbles leave on a tick another leaves too, ticks waited
     var deepest = 0; var leaving = 0; var paired = 0; var waits = 0
+    val beats = ArrayList<String>()
     if (c == null && m == Model.QUEUE) {
         val s = StackSim(g, level, queue = true)
         repeat(CHECK_TICKS) { if (s.deepest <= OVERFLOW) s.step() }
@@ -68,12 +74,14 @@ private fun run(g: Graph, level: Level, m: Model): Run {
             val tr = today ?: stack!!
             val n = tr.ghosts.size
             leaving += n; if (n > 1) paired += n
+            beats += tr.ghosts.map { g.exits.indexOf(it.to) }.sorted().joinToString("")
             waits += tr.held.size
             deepest = maxOf(deepest, stack?.at?.maxOf { q -> q.count { it > 0 } } ?: 1)
         }
     }
     val ok = v.solved && v.skips == 0
-    return Run(ok, c?.start ?: -1, c?.length ?: -1, deepest, if (leaving > 0) paired.toDouble() / leaving else 0.0, waits, v.reasons.firstOrNull() ?: "")
+    return Run(ok, c?.start ?: -1, c?.length ?: -1, deepest, if (leaving > 0) paired.toDouble() / leaving else 0.0, waits,
+        v.reasons.firstOrNull() ?: "", rhythm = rhythmOf(beats))
 }
 
 /** Right shares exactly and no broken pieces: what Check judges before it runs anything. */
@@ -118,7 +126,7 @@ private fun StringBuilder.json(v: Any?): StringBuilder = when (v) {
 }
 
 private fun runMap(r: Run) = mapOf("ok" to r.solved, "start" to r.start, "loop" to r.loop, "deepest" to r.deepest,
-    "together" to r.together, "waits" to r.waits, "why" to r.why, "overflow" to r.overflow)
+    "together" to r.together, "waits" to r.waits, "why" to r.why, "overflow" to r.overflow, "rhythm" to r.rhythm.take(400))
 
 /** How long each playback runs, in ticks: settling and two loops, from 24 to 40 seconds at 3 ticks a second. */
 fun clipTicks(r: Run) = if (r.loop > 0) (r.start + 2 * r.loop).coerceIn(72, 120) else 96
@@ -151,17 +159,19 @@ fun main(args: Array<String>) {
             val r = { c: Cand -> c.runs[m.ordinal] }
             return mapOf("ok" to cs.count { r(it).solved },
                 "agree" to byNet.values.count { l -> l.map { r(it).solved }.distinct().size == 1 },
-                // layouts of one network that loop differently: the layout changes the rhythm
-                "rhythms" to byNet.values.count { l -> l.map { r(it).loop }.distinct().size > 1 },
+                // networks whose layouts play different rhythms: the layout changes the music
+                "rhythms" to byNet.values.count { l -> l.map { r(it).rhythm }.filter { it.isNotEmpty() }.distinct().size > 1 },
+                // how many different rhythms the layouts of a network play, summed over networks
+                "variety" to byNet.values.sumOf { l -> l.map { r(it).rhythm }.filter { it.isNotEmpty() }.distinct().size },
                 "loops" to cs.map { r(it).loop }.filter { it > 0 }.sorted(),
                 "deepest" to cs.maxOf { r(it).deepest },
                 "together" to cs.map { r(it).together }.average(),
                 "waits" to cs.map { r(it).waits }.average(),
                 "overflow" to cs.count { r(it).overflow })
         }
-        // showcase: two layouts of one network, the pair today treats most differently (verdict, then loop)
+        // showcase: two layouts of one network, the pair today treats most differently (verdict, then rhythm under Stack)
         val pair = byNet.values.flatMap { l -> l.flatMap { a -> l.filter { it !== a }.map { a to it } } }
-            .maxByOrNull { (a, b) -> (if (a.runs[0].solved && !b.runs[0].solved) 1000 else 0) + kotlin.math.abs(a.runs[1].loop - b.runs[1].loop) * 10 - a.pieces - b.pieces }
+            .maxByOrNull { (a, b) -> (if (a.runs[0].solved && !b.runs[0].solved) 1000 else 0) + (if (a.runs[1].rhythm != b.runs[1].rhythm) 500 else 0) - a.pieces - b.pieces }
         val builds = if (pair == null) emptyList() else listOf(
             buildMap(li, 0, level, pair.first, "Layout A"), buildMap(li, 1, level, pair.second, "Layout B"))
         levels += mapOf("num" to li + 1, "name" to level.name, "ratios" to level.ratios, "builds_tried" to cs.size, "nets" to byNet.size,
