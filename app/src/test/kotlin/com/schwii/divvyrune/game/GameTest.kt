@@ -298,4 +298,26 @@ class GameTest {
         repeat(10) { again.board.advance(200f) }
         assertFalse(again.score.tides.first { it.key == "echo" }.held)
     }
+
+    @Test fun `seven taps on the version unlock the sound lab, and its tuning plays at once and stays`() {
+        val store = MemoryStore()
+        val g = Game(Saves(store))
+        assertFalse(g.labUnlocked)
+        g.showSoundLab(); assertNull(g.sheet)
+        repeat(6) { g.tapVersion() }
+        assertFalse(g.labUnlocked)
+        g.tapVersion()
+        assertTrue(g.labUnlocked)
+        assertTrue(Game(Saves(store)).labUnlocked)
+        g.showSoundLab(); assertEquals(Sheet.SoundLab, g.sheet)
+
+        val r = com.schwii.divvyrune.sound.Recipe(splitEvery = true, master = 0.3f)
+        g.tune(r, keep = false)
+        assertEquals(r, g.score.recipe)
+        assertNull("a slider's tuning is kept once let go", Saves(store).recipe)
+        g.keepTuning()
+        assertEquals(r, Game(Saves(store)).score.recipe)
+        g.tune(com.schwii.divvyrune.sound.Recipe())
+        assertNull("the game's own sound saves nothing", Saves(store).recipe)
+    }
 }

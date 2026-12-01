@@ -90,6 +90,18 @@ class GameScreenshotTest {
         } finally { com.schwii.divvyrune.wood.Look.wire = false }
     }
 
+    @Test fun soundLab() {
+        // Ninths' reference build playing; the sound lab unlocked from Settings and open over the board
+        val g = gameFor(LEVELS.indexOf(levelNamed("Ninths")), ".. BT .. .. .. ..\n.. RT BL .. .. ..\n.. BR CT6 BR LR LR\n.. RT SB7 SL7 LB ..\nRL BL BT CB6 TL ..\n.. RT X TL .. ..\n.. .. IT .. .. ..", 60f)
+        g.run(200)
+        repeat(7) { g.tapVersion() }
+        compose.setContent { GameScreen(g, animate = false) }
+        compose.runOnIdle { g.showSettings() }
+        save("screen-settings-lab")
+        compose.runOnIdle { g.showSoundLab() }
+        save("screen-sound-lab")
+    }
+
     @Test fun runes() {
         // Ninths' reference build playing, two of its runes held
         val g = gameFor(LEVELS.indexOf(levelNamed("Ninths")), ".. BT .. .. .. ..\n.. RT BL .. .. ..\n.. BR CT6 BR LR LR\n.. RT SB7 SL7 LB ..\nRL BL BT CB6 TL ..\n.. RT X TL .. ..\n.. .. IT .. .. ..", 60f)

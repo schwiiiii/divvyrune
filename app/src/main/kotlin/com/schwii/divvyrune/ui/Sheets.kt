@@ -84,7 +84,8 @@ fun SheetHost(game: Game) {
     val none = remember { MutableInteractionSource() }
     BoxWithConstraints(Modifier.fillMaxSize().background(Scrim).clickable(none, null) { game.closeSheet() }) {
         Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(max = maxHeight * 0.82f)
+            // the sound lab stays low, so the board it tunes keeps playing in view above it
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(max = maxHeight * (if (sheet == Sheet.SoundLab) 0.5f else 0.82f))
                 .background(Panel, RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
                 .drawBehind { drawLine(Line, Offset(14.dp.toPx(), 0f), Offset(size.width - 14.dp.toPx(), 0f), 1.dp.toPx()) }
                 .clickable(none, null) {}   // taps on the card stay on the card
@@ -100,21 +101,22 @@ fun SheetHost(game: Game) {
                 Sheet.Machines -> MachinesSheet(game)
                 Sheet.Settings -> SettingsSheet(game)
                 Sheet.Runes -> RunesSheet(game)
+                Sheet.SoundLab -> SoundLabSheet(game)
             }
         }
     }
 }
 
 @Composable
-private fun Title(text: String, color: Color = Ink) =
+internal fun Title(text: String, color: Color = Ink) =
     Text(text, style = Body, color = color, fontWeight = FontWeight.Bold, fontSize = 20.sp)
 
 @Composable
-private fun Buttons(content: @Composable RowScope.() -> Unit) =
+internal fun Buttons(content: @Composable RowScope.() -> Unit) =
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), content = content)
 
 @Composable
-private fun RowScope.SheetButton(label: String, go: Boolean = false, onClick: () -> Unit) {
+internal fun RowScope.SheetButton(label: String, go: Boolean = false, onClick: () -> Unit) {
     Box(
         Modifier.weight(1f).heightIn(min = 48.dp).background(if (go) Out else Raise, RoundedCornerShape(8.dp)).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -311,7 +313,13 @@ private fun SettingsSheet(game: Game) {
         SheetButton(if (!game.soundOn) "✓ Off" else "Off", go = !game.soundOn) { game.switchSound(false) }
     }
     Text("Your build plays as it runs, at the media volume. Wood sounds woody, wireframe glassy.", style = Body, color = Dim, fontSize = 13.sp)
+    if (game.labUnlocked) Buttons { SheetButton("Sound lab") { game.showSoundLab() } }
     Buttons { SheetButton("Close") { game.closeSheet() } }
+    // the version; tapping it seven times unlocks the sound lab
+    val context = LocalContext.current
+    val version = remember { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "" }
+    Text("Divvyrune $version", style = Body, color = Dim, fontSize = 12.sp,
+        modifier = Modifier.fillMaxWidth().clickable(remember { MutableInteractionSource() }, null) { game.tapVersion() }, textAlign = TextAlign.Center)
 }
 
 /**

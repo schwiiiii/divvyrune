@@ -21,6 +21,8 @@ class Synth(val rate: Int) {
     private val queue = ConcurrentLinkedQueue<Pending>()
     @Volatile private var target = Mix()
     @Volatile var rendered = 0L; private set
+    /** The most notes ringing at once; past it the oldest is cut (the sound lab tunes it). */
+    @Volatile var maxVoices = MAX_VOICES
 
     private val voices = ArrayList<Voice>()
     private val pending = ArrayList<Pending>()
@@ -77,7 +79,7 @@ class Synth(val rate: Int) {
             val p = it.next()
             if (p.at < start + n) { voices += Voice.of(p.note, rate, max(0, (p.at - start).toInt())); it.remove() }
         }
-        while (voices.size > MAX_VOICES) voices.removeAt(0)
+        while (voices.size > maxVoices) voices.removeAt(0)
         val m = target
         master = glide(master, m.master, 0.3f, n)
         cutoff = glide(cutoff, m.cutoff, 0.5f, n)
