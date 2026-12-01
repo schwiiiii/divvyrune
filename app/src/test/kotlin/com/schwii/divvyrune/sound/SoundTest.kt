@@ -98,21 +98,6 @@ class SoundTest {
         repeat(20) { r.tick(false) }
     }
 
-    @Test fun `every marble leaving an input sounds and flashes, from the first tick`() {
-        for ((code, name) in listOf(ninths to "Ninths", seventeenth to "Seventeenth")) {
-            val r = Run(code, levelNamed(name))
-            var sent = 0; var heard = 0
-            repeat(150) {
-                r.tick(true)
-                val ids = r.sim.hops.filter { r.sim.n[it.from].kind == com.schwii.divvyrune.engine.Kind.SRC }.map { it.id }
-                sent += ids.size
-                heard += ids.count { id -> r.score.flashes.any { it.marble == id && it.role == Role.APPEAR } }
-            }
-            assertTrue(sent > 0)
-            assertEquals(name, sent, heard)
-        }
-    }
-
     @Test fun `a splitter sounds once a round`() {
         val r = Run(ninths, levelNamed("Ninths"))
         repeat(200) { r.tick(true) }

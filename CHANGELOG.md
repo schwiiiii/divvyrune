@@ -21,7 +21,7 @@ First release.
 - Sound: your build plays itself as it runs. Each level has its own key, and each way out its own chord: the build
   plays one chord per loop, a way out that isn't right yet hangs unresolved, and once every way out is right the
   build resolves. Short loops hold each chord for a few passes, and now and then a round adds one more chord.
-  Splitters move marbles through the chord's notes; every marble appearing and every marble leaving sounds, from the first tick; marbles
+  Splitters move marbles through the chord's notes; every marble appearing and every marble leaving sounds; marbles
   meeting in one cell strum a chord, one bell per marble; each piece plays at its own rate, so your fractions become
   the rhythm. How many sounds play at once swells and ebbs with a rune. Whatever makes a sound flashes, and a marble
   that sounds sends out a ring like a drop landing in water. Slow runes turn
