@@ -84,8 +84,8 @@ object Recipe {
         Role.VANISH to Part(Inst.KALIMBA, 0.19f, 0, 1.6f, PitchFrom.MARBLE),
         Role.STACK to Part(Inst.BELL, 0.3f, 0, 1.69f, PitchFrom.MARBLE),
     )
-    /** The order roles come in as a build plays. A marble leaving is always heard. */
-    val LAYERS = listOf(Role.SPLIT, Role.JOIN, Role.STACK, Role.APPEAR)
+    /** The order roles come in as a build plays. A marble appearing or leaving is always heard, from the first tick. */
+    val LAYERS = listOf(Role.SPLIT, Role.JOIN, Role.STACK)
     /** The modes, bright to dark, walked across the levels. */
     val MODES = listOf(
         intArrayOf(0, 2, 4, 6, 7, 9, 11),   // Lydian
@@ -130,7 +130,7 @@ class Tide(val key: String, val glyph: Int, val prime: Int, val period: Double, 
  * Rhythm: each piece plays at its own rate. A splitter sounds once a round (as its turn wraps to its first exit), a
  * converger once per turn of its first input, inputs fully on the loop's accents (spread evenly through it) and as
  * soft ghost notes between them, and ways out every time a marble leaves. Off-beats are softer; a marble that has come
- * a long way rings longer. Sounds come in one at a time as the build starts (a marble leaving always sounds). How many
+ * a long way rings longer. Sounds come in one at a time as the build starts (a marble appearing or leaving always sounds). How many
  * sound at once breathes with the swell tide.
  *
  * Behind it all are the tides: filter, swell, stereo spread, flange, echo, and the ensemble's voices coming and going,
@@ -304,14 +304,14 @@ class Score(private val random: Random = Random.Default) {
         val layersIn = if (settling) 0 else (tk - cycle!!.start - 1) / min(cycle.length, 8)
         val merged = LinkedHashMap<Long, Merge>()
         for (r in raw) {
-            if (r.role != Role.VANISH && order.indexOf(r.role) > layersIn) continue
+            if (r.role != Role.VANISH && r.role != Role.APPEAR && order.indexOf(r.role) > layersIn) continue
             val key = r.role.ordinal.toLong() * 10000 + r.deg + 5000
             val m = merged.getOrPut(key) { Merge(r.role, r.deg, r.strum) }
             m.soft = max(m.soft, r.soft)
             m.count++; m.x += nodeX.getOrElse(r.node) { 0.0 }; m.nodes += r.node; if (r.marble >= 0) m.marbles += r.marble
         }
-        // ways out first (a marble leaving is always heard), then the loudest
-        val picked = merged.values.sortedWith(compareByDescending<Merge> { it.role == Role.VANISH }.thenByDescending { it.gain }).take(cap)
+        // marbles leaving and appearing first (always heard), then the loudest
+        val picked = merged.values.sortedWith(compareByDescending<Merge> { it.role == Role.VANISH || it.role == Role.APPEAR }.thenByDescending { it.gain }).take(cap)
         val norm = 1 / sqrt(max(1.0, picked.size / 2.0))
         val spread = 0.55 + 0.45 * v[2]
         val hush = if (settling) 0.6 else 1.0
