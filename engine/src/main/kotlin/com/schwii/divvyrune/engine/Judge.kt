@@ -9,14 +9,6 @@ class Verdict(val solved: Boolean, val reasons: List<String>, val rows: List<Row
 
 private fun f3(x: Double) = String.format(Locale.ROOT, "%.3f", x)
 
-/** True when node [i] carries more than one marble per tick. */
-@Suppress("UNUSED_PARAMETER")
-fun overloaded(g: Graph, sol: Solution, level: Level, i: Int): Boolean {
-    val k = g.nodes[i].kind
-    if (!sol.ok || k == Kind.OUT || k == Kind.SRC) return false
-    return sol.flow[i] > Q.ONE
-}
-
 /**
  * Which way out each final output takes: a node index per output, -1 where none fits. Outputs ask for rates, not
  * sides, so the ways out are matched to them: as many exact rates as possible, then as many outputs served as
@@ -79,14 +71,12 @@ fun judge(g: Graph, level: Level, sol: Solution, w0: Snapshot? = null, w1: Snaps
         val exactOk = target == null || exact == target
         val measOk = target == null || abs(measured - target.toDouble()) <= tolerance
         rows += Row(id, exact, target, measured, exactOk && measOk)
-        if (target != null && !exactOk) reasons += "Output ${LETTERS[id]} gets $exact of a belt. It needs $target."
+        if (target != null && !exactOk) reasons += "Output ${LETTERS[id]} gets $exact per tick. It needs $target."
         else if (target != null && !measOk) reasons += "Output ${LETTERS[id]} measured ${f3(measured)} against $target."
     }
     val rest = g.exits.count { it !in assigned }
     if (rest > 1) reasons += "$rest belts leave the build with what no output needs. Join them with a converger: the rest leaves on one side."
     if (n.filter { it.kind != Kind.SRC && it.kind != Kind.OUT }.map { it.cell }.distinct().size == 1) reasons += "A machine needs at least two pieces."
-    val over = n.indices.count { overloaded(g, sol, level, it) }
-    if (over > 0) reasons += "$over ${if (over == 1) "piece carries" else "pieces carry"} more than a full belt (shown in red)."
     return Verdict(reasons.isEmpty(), reasons, rows)
 }
 

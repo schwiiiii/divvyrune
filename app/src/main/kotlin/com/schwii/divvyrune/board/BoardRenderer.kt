@@ -86,11 +86,11 @@ class Layout(val g: Graph, val ox: Float, val oy: Float, val z: Float) {
 /**
  * Draws [g]'s blocks with [painter], laid out by [lay]: board pieces, then each machine's block, then everything
  * inside machines at their own scale with the lines that carry marbles to and from their edges. [skip] leaves board
- * cells out (pieces lifted for a move); [bad] marks overloaded nodes; [label] names input blocks.
+ * cells out (pieces lifted for a move); [label] names input blocks.
  */
 fun paintBuild(
     c: Canvas, painter: Painter, lay: Layout, outdated: (String) -> Boolean = { false },
-    skip: Set<Cell> = emptySet(), bad: (Int) -> Boolean = { false }, label: (Int) -> String? = { null }, dimmed: Set<Cell> = emptySet(),
+    skip: Set<Cell> = emptySet(), label: (Int) -> String? = { null }, dimmed: Set<Cell> = emptySet(),
 ) {
     val g = lay.g
     val nodes = g.nodes
@@ -109,7 +109,7 @@ fun paintBuild(
             painter.machineBlock(c, x - lay.z / 2, y - lay.z / 2, lay.z, args(i).third, m.ref != null && outdated(m.ref!!))
         } else {
             val (ins, outs, seed) = args(i)
-            painter.tile(c, x, y, lay.z, n.bridge ?: n.tile, ins, outs, seed, bad(i) || (n.bridge != null && bad(i + 1)), label(i))
+            painter.tile(c, x, y, lay.z, n.bridge ?: n.tile, ins, outs, seed, label = label(i))
         }
         if (dim) c.restore()
     }
@@ -131,7 +131,7 @@ fun paintBuild(
             continue
         }
         val (ins, outs, seed) = args(i)
-        painter.tile(c, lay.x(i), lay.y(i), lay.size(i), n.bridge ?: n.tile, ins, outs, seed, bad(i), slab = true)
+        painter.tile(c, lay.x(i), lay.y(i), lay.size(i), n.bridge ?: n.tile, ins, outs, seed, slab = true)
     }
 }
 
@@ -166,7 +166,7 @@ class BoardRenderer(
         // the machine's box, or the start cell while there's no machine: inputs sit around it
         val b = com.schwii.divvyrune.engine.portBox(s.tiles)
         if (!bare) painter.machineBox(c, s.ox + b.x0 * s.z, s.oy + b.y0 * s.z, s.ox + (b.x1 + 1) * s.z, s.oy + (b.y1 + 1) * s.z, s.z)
-        paintBuild(c, painter, lay(), s.outdated, bad = { s.isOverloaded(it) }, label = { if (bare) "" else s.labelOf(it) }, dimmed = lifted ?: emptySet())
+        paintBuild(c, painter, lay(), s.outdated, label = { if (bare) "" else s.labelOf(it) }, dimmed = lifted ?: emptySet())
         // ways out: a dotted line to the edge of the box, and a tag past it with what leaves there, red until it's right
         if (!bare) for (p in s.graph.ports) if (!p.isInput) {
             val from = nodes[p.piece].cell

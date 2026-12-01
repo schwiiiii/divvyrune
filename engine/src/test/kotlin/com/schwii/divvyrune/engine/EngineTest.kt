@@ -229,11 +229,12 @@ class BridgeTest {
 }
 
 class BrokenLayoutTest {
-    @Test fun `over-capacity loop is flagged`() {
+    @Test fun `a piece may carry more than one marble a tick`() {
+        // a full input into a loop: the converger carries 3/2 a tick, in piles, and each output gets exactly its half
         val g = Net().run { val s = add(Kind.SRC); val m = add(Kind.MERGE); val a = add(Kind.SPLIT); val A = add(Kind.OUT, 0); val B = add(Kind.OUT, 1)
             link(s, m); link(m, a); link(a, A); link(a, B); link(a, m); g }
-        val v = check(g, levelNamed("Full belt"))
-        assertTrue(!v.solved && v.reasons.any { "more than a full belt" in it }, v.reasons.toString())
+        val v = check(g, Level("halves", listOf(Frac(1, 1)), listOf(Frac(1, 2), Frac(1, 2))))
+        assertTrue(v.solved, fmt(v))
     }
 
     @Test fun `closed loop is flagged`() {

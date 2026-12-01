@@ -39,7 +39,7 @@ private fun lcm(a: java.math.BigInteger, b: java.math.BigInteger) = a / a.gcd(b)
  * then splits into N equal shares, N made of 2s and 3s and at least the shares' common denominator q: N − q shares loop
  * back to a converger at the input, so each remaining share is exactly 1/q of the input, and those go to the outputs
  * and the rest. An input may first split into P equal lines (P = 2, 3 or 4), each shared out as an input of its own:
- * with a full belt in, a loop's converger only fits on one belt this way. Branches whose shares all go to one place
+ * this keeps loops small (a loop at a full input carries piles). Branches whose shares all go to one place
  * collapse into a single line. Lines into an output join
  * through converger trees. Each leftover line ends in a [Kind.OUT] with no target (id NONE); the layout joins them
  * into one belt leaving on one side (see [openPorts]).

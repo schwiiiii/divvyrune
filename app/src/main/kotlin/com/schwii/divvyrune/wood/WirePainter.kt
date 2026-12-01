@@ -76,8 +76,8 @@ class WirePainter : Painter() {
     override fun burnText(c: Canvas, s: String, x: Float, y: Float, size: Float, maxWidth: Float, light: Boolean) =
         label(c, s, x, y, size, white, maxWidth)
 
-    override fun tile(c: Canvas, x: Float, y: Float, z: Float, t: Tile, ins: List<Int>, outs: List<Int>, seed: Int, bad: Boolean, label: String?, labelScale: Float, slab: Boolean) {
-        val col = if (bad) Palette.bad else white
+    override fun tile(c: Canvas, x: Float, y: Float, z: Float, t: Tile, ins: List<Int>, outs: List<Int>, seed: Int, label: String?, labelScale: Float, slab: Boolean) {
+        val col = white
         val p = Path()
         when (t.kind) {
             Kind.BELT -> { route(p, x, y, z, t.from, t.out); stroke(c, p, z, col) }

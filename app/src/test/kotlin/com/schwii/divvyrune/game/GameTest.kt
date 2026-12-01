@@ -74,7 +74,7 @@ class GameTest {
         g.buildFromText(halves)
         val r = check(g)
         assertFalse(r.verdict.solved)
-        assertEquals("Output A gets 1/2 of a belt. It needs 1/4.", r.verdict.reasons.first())
+        assertEquals("Output A gets 1/2 per tick. It needs 1/4.", r.verdict.reasons.first())
         assertEquals(0.5, r.verdict.rows[0].measured, 0.005)
     }
 
@@ -168,12 +168,12 @@ class GameTest {
         g.buildFromText(quarter); check(g)
         g.updateDraft(LevelDef(listOf("1/2"), listOf("1/8")))
         assertNull(g.saveCustom())
-        assertEquals("The targets add up to 5/8 of a belt, more than the inputs send (1/2).", LevelDef(listOf("1/2"), listOf("1/4", "3/8")).problem())
+        assertEquals("The targets add up to 5/8 per tick, more than the inputs send (1/2).", LevelDef(listOf("1/2"), listOf("1/4", "3/8")).problem())
         assertEquals("A single piece meets these targets. Make them harder.", LevelDef(listOf("1/2"), listOf("1/4", "1/4")).problem())
         assertEquals("A single piece meets these targets. Make them harder.", LevelDef(listOf("1/2", "1/4"), listOf("3/4")).problem())
         assertEquals("A build has 4 sides, one per input or output, and one more for what the outputs leave over. This design needs 6.",
             LevelDef(listOf("1/2", "1/2"), listOf("1/8", "1/8", "1/8")).problem())
-        assertEquals("The outputs leave 3/2 of a belt over, more than one belt can carry out.", LevelDef(listOf("1", "1"), listOf("1/2")).let { LevelDef(listOf("1/1", "1/1"), listOf("1/2")) }.problem())
+        assertNull("what the outputs leave over may be more than 1 a tick: it leaves in piles", LevelDef(listOf("1/1", "1/1"), listOf("1/2")).problem())
         assertNull(LevelDef(listOf("1/2", "1/4"), listOf("3/8", "3/8")).problem())
     }
 
