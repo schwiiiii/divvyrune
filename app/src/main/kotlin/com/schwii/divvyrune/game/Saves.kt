@@ -121,6 +121,9 @@ fun parseFrac(s: String): Frac? = s.split('/').mapNotNull { it.trim().toIntOrNul
     val sound: Boolean = true,
     /** Held runes, by level name: each held rune's name and where it's held (radians). */
     val runes: Map<String, Map<String, Double>> = emptyMap(),
+    /** The sound lab: whether it's unlocked, and this device's tuning (null: the game's own). */
+    val lab: Boolean = false,
+    val recipe: com.schwii.divvyrune.sound.Recipe? = null,
 )
 
 /** The save name of the level builder. */
@@ -178,6 +181,16 @@ class Saves(private val store: SaveStore) {
     var sound: Boolean
         get() = data.sound
         set(v) { if (v != data.sound) put(data.copy(sound = v)) }
+
+    /** Whether the sound lab is unlocked on this device. */
+    var lab: Boolean
+        get() = data.lab
+        set(v) { if (v != data.lab) put(data.copy(lab = v)) }
+
+    /** This device's sound tuning from the sound lab; null for the game's own. */
+    var recipe: com.schwii.divvyrune.sound.Recipe?
+        get() = data.recipe
+        set(v) { if (v != data.recipe) put(data.copy(recipe = v)) }
 
     /** Level [name]'s held runes and where each is held. */
     fun runes(name: String): Map<String, Double> = data.runes[name] ?: emptyMap()

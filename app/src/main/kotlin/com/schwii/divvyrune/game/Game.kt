@@ -47,6 +47,7 @@ sealed interface Sheet {
     data object Settings : Sheet
     /** The runes turning under the sound, to hold or let turn. */
     data object Runes : Sheet
+    data object SoundLab : Sheet
 }
 
 /**
@@ -111,11 +112,45 @@ class Game(
         board.onLiveTick = { tickSound() }
     }
 
+    // ---------- the sound lab ----------
+
+    /** The sound's tuning on this device: the game's own unless the sound lab changed it. */
+    var recipe by mutableStateOf(saves.recipe ?: Recipe()); private set
+
+    /** Whether the sound lab shows in Settings. */
+    var labUnlocked by mutableStateOf(saves.lab); private set
+    private var versionTaps = 0
+
+    /** A tap on the version line in Settings: the seventh unlocks the sound lab. */
+    fun tapVersion() {
+        if (labUnlocked) return
+        if (++versionTaps >= 7) { labUnlocked = true; saves.lab = true; editor.say("Sound lab unlocked") }
+    }
+
+    /** Tunes the sound to [r] from the next tick; [keep] saves it on this device (a slider keeps it once let go). */
+    fun tune(r: Recipe, keep: Boolean = true) {
+        recipe = r
+        applyRecipe()
+        if (keep) keepTuning()
+    }
+
+    /** Saves the tuning on this device. */
+    fun keepTuning() { saves.recipe = recipe.takeIf { it != Recipe() } }
+
+    private fun applyRecipe() {
+        score.recipe = recipe
+        out?.synth?.maxVoices = recipe.synthVoices
+    }
+
+    init { applyRecipe() }
+
+    fun showSoundLab() { if (labUnlocked) sheet = Sheet.SoundLab }
+
     /** One tick of live play, heard: quietly thinner at ×4, silent at ×16. */
     private fun tickSound() {
         val notes = score.tick(board.sim, board.graph, board.level, board.cycles.cycle, levelIndex + 1, LEVELS.size,
             { board.exitTag(it).second != com.schwii.divvyrune.wood.ExitTone.BAD }, Look.wire,
-            1f / (BoardState.TICKS_PER_SECOND * board.speed), if (board.speed > 1f) 3 else Recipe.MAX_VOICES)
+            1f / (BoardState.TICKS_PER_SECOND * board.speed), if (board.speed > 1f) 3 else recipe.maxVoices)
         val heard = soundOn && board.speed < 16f
         if (heard) board.flash(score.flashes)   // only what's heard flashes
         board.warbleTo(if (heard) score.mix.flange / Score.FLANGE_MAX else 0f, score.mix.flangeRate)   // and only a heard warble ripples

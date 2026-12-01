@@ -31,7 +31,7 @@ class SoundTest {
         val cycles = CycleFinder(sim).also { it.observe() }
         val score = Score(Random(seed))
         val number = com.schwii.divvyrune.engine.LEVELS.indexOf(level) + 1
-        fun tick(right: Boolean, voices: Int = Recipe.MAX_VOICES): List<Note> {
+        fun tick(right: Boolean, voices: Int = Recipe().maxVoices): List<Note> {
             sim.step(); cycles.observe()
             return score.tick(sim, graph, level, cycles.cycle, number, 17, { right }, wire = false, tickSeconds = 1 / 3f, maxVoices = voices)
         }
@@ -70,7 +70,7 @@ class SoundTest {
         val mode = Recipe.MODES[(number - 1) * 5 / 17]
         val notes = (1..300).flatMap { r.tick(true) }
         notes.forEach { assertTrue("${pitchClass(it.freq)} in the mode on $key", Math.floorMod(pitchClass(it.freq) - key, 12) in mode) }
-        notes.filter { it.inst != Inst.TICK && it.inst != Inst.HAT }.forEach { assertTrue("${it.freq} Hz", it.freq >= Recipe.FLOOR) }
+        notes.filter { it.inst != Inst.TICK && it.inst != Inst.HAT }.forEach { assertTrue("${it.freq} Hz", it.freq >= Recipe().floor) }
     }
 
     @Test fun `each way out has its own chord, an unfinished one hangs on a sus, and right ones resolve on the loop's start`() {
@@ -96,6 +96,35 @@ class SoundTest {
         val r = Run("IB .. .. .. .. .. .. ..\nTB TB TB TB TB TB TB TB", levelNamed("Ninths"))
         assertTrue(r.graph.exits.size > Recipe.FUNC.size)
         repeat(20) { r.tick(false) }
+    }
+
+    @Test fun `the sound lab copies only what it changed`() {
+        assertEquals("{}", Recipe().changes())
+        val r = Recipe(master = 0.3f, splitEvery = true, parts = Recipe.PARTS + (Role.JOIN to Recipe.PARTS.getValue(Role.JOIN).copy(inst = Inst.BELL)))
+        val c = kotlinx.serialization.json.Json.parseToJsonElement(r.changes()).let { it as kotlinx.serialization.json.JsonObject }
+        assertEquals(setOf("master", "splitEvery", "parts"), c.keys)
+        assertEquals(setOf("JOIN"), (c["parts"] as kotlinx.serialization.json.JsonObject).keys)
+        // and the whole tuning reads back as it was
+        assertEquals(r, kotlinx.serialization.json.Json.decodeFromString(Recipe.serializer(), kotlinx.serialization.json.Json.encodeToString(Recipe.serializer(), r)))
+    }
+
+    @Test fun `the lab's rhythm switches let every splitter pass and converger entry sound`() {
+        fun heard(r: Recipe): Pair<Int, Int> {
+            val run = Run(ninths, levelNamed("Ninths")).also { it.score.recipe = r }
+            var passes = 0; var sounded = 0
+            repeat(300) { t ->
+                run.tick(true)
+                if (t < 100) return@repeat
+                val ids = run.sim.hops.filter { run.sim.n[it.from].kind == com.schwii.divvyrune.engine.Kind.SPLIT }.map { it.id }
+                passes += ids.size
+                sounded += ids.count { id -> run.score.flashes.any { it.marble == id && it.role == Role.SPLIT } }
+            }
+            return sounded to passes
+        }
+        val (once, all) = heard(Recipe())
+        assertTrue("once a round: $once of $all", once in 1 until all)
+        val (every, all2) = heard(Recipe(splitEvery = true))
+        assertEquals(all2, every)
     }
 
     @Test fun `a splitter sounds once a round`() {
