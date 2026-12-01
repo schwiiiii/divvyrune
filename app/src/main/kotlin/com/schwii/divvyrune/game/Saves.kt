@@ -65,7 +65,7 @@ import kotlinx.serialization.json.Json
 )
 
 /**
- * A level a player designs in the builder. Every rate is a share of one full belt, as "p/q": each input's rate in
+ * A level a player designs in the builder. Every rate is in marbles per tick, as "p/q": each input's rate in
  * [inputs], each final output's target in [out]; [no3] turns 3-way splits off.
  */
 @Serializable data class LevelDef(
@@ -78,16 +78,15 @@ import kotlinx.serialization.json.Json
     fun toLevel(name: String) = Level(name, rates, targets, no3)
 
     /**
-     * Why this design can't be a level, if it can't: the targets can't ask for more than the inputs send, what they
-     * leave over must fit on one belt, it needs a side of the build for every port, and one piece mustn't meet it.
+     * Why this design can't be a level, if it can't: the targets can't ask for more than the inputs send, it needs a
+     * side of the build for every port, and one piece mustn't meet it.
      */
     fun problem(): String? {
         val level = toLevel("draft")
         val want = targets.fold(Q.ZERO) { a, f -> a + f.q }
         val have = rates.fold(Q.ZERO) { a, f -> a + f.q }
         return when {
-            want > have -> "The targets add up to $want of a belt, more than the inputs send ($have)."
-            level.rest > Q.ONE -> "The outputs leave ${level.rest} of a belt over, more than one belt can carry out."
+            want > have -> "The targets add up to $want per tick, more than the inputs send ($have)."
             level.ports > MAX_PORTS -> "A build has $MAX_PORTS sides, one per input or output" +
                 (if (level.rest > Q.ZERO) ", and one more for what the outputs leave over" else "") + ". This design needs ${level.ports}."
             level.onePiece -> "A single piece meets these targets. Make them harder."
@@ -97,7 +96,7 @@ import kotlinx.serialization.json.Json
 }
 
 fun parseFrac(s: String): Frac? = s.split('/').mapNotNull { it.trim().toIntOrNull() }
-    .let { if (it.size == 1) it + 1 else it }   // "1" is a full belt
+    .let { if (it.size == 1) it + 1 else it }   // "1" is a marble every tick
     .takeIf { it.size == 2 && it[1] > 0 && it[0] > 0 && it[0] <= it[1] }?.let { Frac(it[0], it[1]) }
 
 /** A saved custom level: its definition and the build that proved it solvable. */

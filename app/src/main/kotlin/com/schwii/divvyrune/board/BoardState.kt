@@ -21,7 +21,6 @@ import com.schwii.divvyrune.engine.assignOutputs
 import com.schwii.divvyrune.engine.buildGraph
 import com.schwii.divvyrune.engine.MachineLib
 import com.schwii.divvyrune.engine.dirTo
-import com.schwii.divvyrune.engine.overloaded
 import com.schwii.divvyrune.engine.solve
 import com.schwii.divvyrune.wood.ExitTone
 
@@ -261,7 +260,6 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
         return sideTo(i, if (n.kind == Kind.SPLIT) n.succ[(n.rr + k) % n.succ.size] else n.succ[0])
     }
 
-    fun isOverloaded(i: Int) = overloaded(graph, sol, level, i)
 
     /** The live step as players read it: "step 3 of 18" once the loop has shown, the tick until then. */
     fun stepLabel(): String {

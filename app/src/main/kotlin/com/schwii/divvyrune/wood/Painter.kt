@@ -137,18 +137,18 @@ open class Painter(private val labelFace: Typeface = Fonts.label, private val la
      * rim casts, the floor and the bottom-right wall catching the light, every edge feathered. Walnut cuts darker
      * than maple.
      */
-    private fun carve(c: Canvas, z: Float, p: Path, dark: Boolean, bad: Boolean = false) {
+    private fun carve(c: Canvas, z: Float, p: Path, dark: Boolean) {
         val w = chan(z); val s = w * 0.24f
         stroke.strokeCap = Paint.Cap.BUTT; stroke.strokeJoin = Paint.Join.ROUND; stroke.pathEffect = null
         stroke.color = if (dark) rgba(30, 17, 8, 0.45) else rgba(110, 74, 42, 0.3); stroke.strokeWidth = w * 1.08f; c.drawPath(p, stroke)
         c.saveLayer(null, null)
         // the groove in shadow, then the light falling on all of it but the top-left wall
-        stroke.color = if (bad) rgba(165, 75, 62, 1.0) else if (dark) rgba(48, 29, 16, 1.0) else rgba(168, 126, 84, 1.0); stroke.strokeWidth = w; c.drawPath(p, stroke)
+        stroke.color = if (dark) rgba(48, 29, 16, 1.0) else rgba(168, 126, 84, 1.0); stroke.strokeWidth = w; c.drawPath(p, stroke)
         stroke.xfermode = atop
         // the light's edges feathered, so the shadow fades softly into the floor
         stroke.maskFilter = android.graphics.BlurMaskFilter(s * 0.9f, android.graphics.BlurMaskFilter.Blur.NORMAL)
         c.translate(s, s)
-        stroke.color = if (bad) rgba(214, 120, 108, 1.0) else if (dark) rgba(78, 51, 32, 1.0) else rgba(206, 168, 124, 1.0); c.drawPath(p, stroke)
+        stroke.color = if (dark) rgba(78, 51, 32, 1.0) else rgba(206, 168, 124, 1.0); c.drawPath(p, stroke)
         c.translate(s * 0.9f, s * 0.9f)
         stroke.color = if (dark) rgba(110, 78, 54, 1.0) else rgba(230, 202, 162, 1.0); stroke.strokeWidth = w * 0.55f; c.drawPath(p, stroke)
         c.translate(-s * 1.9f, -s * 1.9f)
@@ -177,10 +177,10 @@ open class Painter(private val labelFace: Typeface = Fonts.label, private val la
     }
 
     /**
-     * One block. [ins] / [outs] are the sides its channels connect to; [bad] tints overloaded channels;
+     * One block. [ins] / [outs] are the sides its channels connect to; 
      * [label] is burned onto inputs and outputs ("IN", "A 1/2").
      */
-    open fun tile(c: Canvas, x: Float, y: Float, z: Float, t: Tile, ins: List<Int>, outs: List<Int>, seed: Int, bad: Boolean = false, label: String? = null, labelScale: Float = 1f, slab: Boolean = false) {
+    open fun tile(c: Canvas, x: Float, y: Float, z: Float, t: Tile, ins: List<Int>, outs: List<Int>, seed: Int, label: String? = null, labelScale: Float = 1f, slab: Boolean = false) {
         val mech = t.kind == Kind.SPLIT || t.kind == Kind.MERGE
         val stain = when (t.kind) { Kind.SRC -> Palette.stainSrc; Kind.OUT -> Palette.stainOut; else -> null }
         // on the board each piece is its own block; inside a machine its channels are carved into the machine's slab
@@ -189,13 +189,13 @@ open class Painter(private val labelFace: Typeface = Fonts.label, private val la
         c.withClip(x - z / 2, y - z / 2, x + z / 2, y + z / 2) {   // channels run on past the edge, cut at the block
         when (t.kind) {
             Kind.BELT -> {
-                routePath(p, x, y, z, t.from, t.out); carve(c, z, p, false, bad)
+                routePath(p, x, y, z, t.from, t.out); carve(c, z, p, false)
             }
             Kind.SPLIT -> if (outs.isNotEmpty()) {
-                outs.forEach { routePath(p, x, y, z, t.inSide, it) }; carve(c, z, p, !slab, bad)
+                outs.forEach { routePath(p, x, y, z, t.inSide, it) }; carve(c, z, p, !slab)
             } else stub(c, p, x, y, z, t.inSide, true)
             Kind.MERGE -> {
-                if (ins.isNotEmpty()) { ins.forEach { routePath(p, x, y, z, it, t.out) }; carve(c, z, p, !slab, bad) }
+                if (ins.isNotEmpty()) { ins.forEach { routePath(p, x, y, z, it, t.out) }; carve(c, z, p, !slab) }
                 else stub(c, p, x, y, z, t.out, false)
             }
             Kind.SRC -> {
@@ -213,7 +213,7 @@ open class Painter(private val labelFace: Typeface = Fonts.label, private val la
             Kind.MACHINE -> Unit   // drawn by [machine], with its build inside
             Kind.BRIDGE -> {
                 // the across lane is carved into the block; the other runs over it on a raised plank
-                routePath(p, x, y, z, opp(t.out), t.out); carve(c, z, p, false, bad)
+                routePath(p, x, y, z, opp(t.out), t.out); carve(c, z, p, false)
                 val vertical = t.inSide % 2 == 1
                 val hw = z * 0.2f; val hl = z * 0.475f
                 if (vertical) rect.set(x - hw, y - hl, x + hw, y + hl) else rect.set(x - hl, y - hw, x + hl, y + hw)
@@ -221,7 +221,7 @@ open class Painter(private val labelFace: Typeface = Fonts.label, private val la
                 rect.offset(z * 0.03f, z * 0.05f); c.drawRoundRect(rect, z * 0.05f, z * 0.05f, fill); rect.offset(-z * 0.03f, -z * 0.05f)
                 shade(LinearGradient(rect.left, rect.top, rect.right, rect.bottom, 0xFFF3E4C4.toInt(), 0xFFDCC193.toInt(), Shader.TileMode.CLAMP))
                 c.drawRoundRect(rect, z * 0.05f, z * 0.05f, fill); fill.shader = null
-                val q = Path(); routePath(q, x, y, z, opp(t.inSide), t.inSide); carve(c, z * 0.8f, q, false, bad)
+                val q = Path(); routePath(q, x, y, z, opp(t.inSide), t.inSide); carve(c, z * 0.8f, q, false)
             }
         }
         }

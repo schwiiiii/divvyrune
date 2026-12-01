@@ -232,15 +232,15 @@ class GameScreenshotTest {
         save("screen-custom-levels")
     }
 
-    @Test fun bottleneckWhilePaused() {
-        // a loop into the converger at the input: at full belt there's no room, so marbles wait and the input is held up
+    @Test fun pileWhilePaused() {
+        // a loop into the converger at the input: the input's marbles and the loop's meet there and travel on as piles
         val g = gameFor(LEVELS.indexOf(levelNamed("Full belt")), "IR CR SL6 SL6\n.. RT TL ..", 64f)
         g.run(240)
         g.board.playing = false
         compose.setContent { GameScreen(g, animate = false) }
         compose.runOnIdle { g.board.stepOnce(); repeat(30) { g.board.advance(16f) } }
         compose.runOnIdle { g.editor.tapCell(Cell(1, 0)) }
-        save("screen-bottleneck")
+        save("screen-pile")
     }
 
     @Test fun twoInputs() {

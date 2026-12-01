@@ -28,7 +28,7 @@ fun readoutOf(board: BoardState, cell: Cell): ReadoutInfo? {
     when (n.kind) {
         Kind.SRC -> {
             val k = n.inputId
-            level.inputs.getOrNull(k)?.let { rows += "sends" to "$it of a belt" }
+            level.inputs.getOrNull(k)?.let { rows += "sends" to "$it per tick" }
             board.inputRate(k)?.let { rows += "measured" to "${f3(it)} / tick" }
         }
         Kind.OUT -> if (s.tick > 0) rows += "measured" to "${f3(s.n[i].sunk.toDouble() / s.tick)} / tick"
@@ -37,7 +37,7 @@ fun readoutOf(board: BoardState, cell: Cell): ReadoutInfo? {
             val lanes = if (n.bridge != null) listOf(i, i + 1) else listOf(i)
             val errs = lanes.flatMap { board.graph.nodes[it].errs }
             if (errs.isEmpty() && board.sol.ok) {
-                rows += "carries" to lanes.joinToString(" and ") { "${board.sol.flow[it]}" } + " of a belt"
+                rows += "carries" to lanes.joinToString(" and ") { "${board.sol.flow[it]}" } + " per tick"
                 // a way out it leads to
                 lanes.flatMap { board.graph.nodes[it].succ }.filter { board.graph.nodes[it].kind == Kind.OUT }.forEach { rows += "leaves as" to board.exitName(it) }
             } else if (errs.isEmpty()) note = board.sol.why

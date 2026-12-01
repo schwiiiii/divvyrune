@@ -52,9 +52,9 @@ First release.
 - Levels solved before machines arrived offer their solutions as machines too.
 - Build codes name machines by a hash of their build and carry those builds with them, so a shared code builds
   anywhere and adds its machines to yours.
-- Every rate is a share of a full belt (one marble a tick): inputs, targets, readouts and Check all use it.
-- Inputs send a full belt: 1, so divisions read plainly (1 in, 1/4 and 3/4 out). Nothing may carry more than 1, so
-  loops, and two inputs joined, need splitting first. Two streams is now 1 + 1/2 into
+- Every rate is in marbles per tick: inputs, targets, readouts and Check all use it.
+- Inputs send 1, a marble every tick, so divisions read plainly (1 in, 1/4 and 3/4 out). Pieces carry as much as
+  reaches them, so loops and joined inputs can run over 1 without splitting first. Two streams is now 1 + 1/2 into
   3/4 and 3/4; Swap 2/3 + 1 into 5/6 and 5/6.
 - Each way out's tag shows what actually leaves there, red until it meets an output (or carries exactly the rest).
 - Machine cards say what goes in and what comes out (1 → 1/4 · 3/4), and so does tapping a placed machine.
