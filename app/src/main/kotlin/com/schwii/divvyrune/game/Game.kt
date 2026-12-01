@@ -139,7 +139,21 @@ class Game(
 
     private fun applyRecipe() {
         score.recipe = recipe
-        out?.synth?.maxVoices = recipe.synthVoices
+        board.ticksPerSecond = recipe.tempo * 2   // the default speed is ×½
+        out?.synth?.let { it.maxVoices = recipe.synthVoices; it.drive = recipe.drive; it.crush = recipe.crush }
+    }
+
+    /** The sound lab's pretence: every way out right (true), every one wrong (false), or as they are (null). Not kept. */
+    var pretend by mutableStateOf<Boolean?>(null)
+
+    /** The sound lab's phone speaker preview: cuts what a phone's speaker can't play. Not kept. */
+    var phonePreview by mutableStateOf(false); private set
+    fun previewPhone(on: Boolean) { phonePreview = on; out?.synth?.phone = on }
+
+    /** Plays [role]'s sound on its own, three notes up the chord. */
+    fun hear(role: com.schwii.divvyrune.sound.Role) {
+        val synth = out?.synth ?: return
+        if (resumed && soundOn) synth.play(score.preview(role, Look.wire), score.mix)
     }
 
     init { applyRecipe() }
@@ -149,8 +163,8 @@ class Game(
     /** One tick of live play, heard: quietly thinner at ×4, silent at ×16. */
     private fun tickSound() {
         val notes = score.tick(board.sim, board.graph, board.level, board.cycles.cycle, levelIndex + 1, LEVELS.size,
-            { board.exitTag(it).second != com.schwii.divvyrune.wood.ExitTone.BAD }, Look.wire,
-            1f / (BoardState.TICKS_PER_SECOND * board.speed), if (board.speed > 1f) 3 else recipe.maxVoices)
+            { pretend ?: (board.exitTag(it).second != com.schwii.divvyrune.wood.ExitTone.BAD) }, Look.wire,
+            1f / (board.ticksPerSecond * board.speed), if (board.speed > 1f) 3 else recipe.maxVoices)
         val heard = soundOn && board.speed < 16f
         if (heard) board.flash(score.flashes)   // only what's heard flashes
         board.warbleTo(if (heard) score.mix.flange / Score.FLANGE_MAX else 0f, score.mix.flangeRate)   // and only a heard warble ripples
