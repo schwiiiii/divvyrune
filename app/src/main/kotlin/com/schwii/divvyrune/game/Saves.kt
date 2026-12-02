@@ -218,7 +218,7 @@ class Saves(private val store: SaveStore) {
      * Records a Check of the named level's current build; returns the level's best afterwards. A solve that sets a
      * best joins the machines, named by its build.
      */
-    fun recordCheck(name: String, m: Metrics, solved: Boolean): Best? {
+    fun recordCheck(name: String, m: Metrics, solved: Boolean, machine: Boolean = true): Best? {
         val l = level(name)
         val checked = Checked(m.pieces, m.area, solved)
         if (!solved) { put(data.copy(levels = data.levels + (name to l.copy(checked = checked)))); return l.best }
@@ -226,7 +226,7 @@ class Saves(private val store: SaveStore) {
         val hash = machineHash(code)
         val best = (l.best ?: Best()).with(m, hash)
         val nl = l.copy(best = best, solution = l.build, checked = checked)
-        val at = best.machines.firstOrNull { it.first == hash }?.second
+        val at = best.machines.firstOrNull { it.first == hash }?.second?.takeIf { machine }
         // the builder doesn't take back a machine that a saved custom level now owns
         val owner = data.machines[hash]?.level?.takeIf { name == BUILDER && it != BUILDER } ?: name
         put(data.copy(levels = data.levels + (name to nl), machines = if (at != null) data.machines + (hash to MachineSave(code, owner, at)) else data.machines))
@@ -280,7 +280,8 @@ class Saves(private val store: SaveStore) {
     }
 
     /** The named level's saved build; empty when there is none or it no longer decodes. */
-    fun build(name: String): Tiles = level(name).build.takeIf { it.isNotBlank() }?.let { decodeGrid(it).tiles } ?: linkedMapOf<Cell, Tile>()
+    fun build(name: String, settle: Boolean = true): Tiles =
+        level(name).build.takeIf { it.isNotBlank() }?.let { decodeGrid(it, settle).tiles } ?: linkedMapOf<Cell, Tile>()
 
     fun putBuild(name: String, tiles: Map<Cell, Tile>) {
         val code = encodeGrid(tiles)

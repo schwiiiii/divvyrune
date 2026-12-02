@@ -70,7 +70,8 @@ private val MACHINE_CODE = Regex("^#([0-9A-F]{6})\\.([0-3])$")
 private val BELT_CODE = Regex("^([TRBL])([TRBL])$")
 private val PIECE_CODE = Regex("^([ISCOF])([TRBL])([0-7]?)$")
 
-fun decodeGrid(text: String): Decoded {
+/** Reads a text code; inputs move to where they feed unless [settle] is off (lessons place them on purpose). */
+fun decodeGrid(text: String, settle: Boolean = true): Decoded {
     // machine definitions: lines "#a1b2c3 = …", or ";#a1b2c3=…" after a one-line grid
     val machines = LinkedHashMap<String, String>()
     val parts = text.split(';')
@@ -132,7 +133,7 @@ fun decodeGrid(text: String): Decoded {
         tiles[at] = Tile(Kind.SRC, out = d, id = id)
     }
     inferBridges(tiles, bridges)
-    settleInputs(tiles)
+    if (settle) settleInputs(tiles)
     return Decoded(tiles, null, machines)
 }
 

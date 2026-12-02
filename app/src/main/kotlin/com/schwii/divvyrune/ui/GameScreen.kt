@@ -94,7 +94,8 @@ fun GameScreen(game: Game, modifier: Modifier = Modifier, animate: Boolean = tru
     val board = editor.board
     var boardBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
     var dragIcon by remember { mutableStateOf<Pair<ImageBitmap, Offset>?>(null) }
-    CompositionLocalProvider(LocalTextStyle provides Body) {
+    val spots = remember { GuideSpots() }
+    CompositionLocalProvider(LocalTextStyle provides Body, LocalGuideSpots provides spots) {
     Box(modifier.fillMaxSize().background(Page)) {
         Column(Modifier.fillMaxSize()) {
             TopStrip(game)
@@ -110,6 +111,8 @@ fun GameScreen(game: Game, modifier: Modifier = Modifier, animate: Boolean = tru
                 Toolbar(game)
             }
         }
+        // a lesson shows its next move over everything but the sheets
+        LessonGuide(game, boardBounds, spots, animate)
         // a chip dragged off the board follows the finger; over the board, the board draws where it would land
         dragIcon?.let { (img, at) ->
             Image(img, null, Modifier.size(56.dp).offset { IntOffset((at.x - 28.dp.toPx()).roundToInt(), (at.y - 70.dp.toPx()).roundToInt()) })
@@ -179,7 +182,8 @@ private fun SelectionPanel(editor: Editor) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(info?.title ?: "${sel.size} pieces", color = Ink, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp,
                     modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp))
-                ActionIcon("Rotate", enabled, { editor.rotateSelection() }) { rotateIcon(it) }
+                val spots = LocalGuideSpots.current
+                ActionIcon("Rotate", enabled, { editor.rotateSelection() }, Modifier.onGloballyPositioned { spots.rotate = it.boundsInRoot() }) { rotateIcon(it) }
                 ActionIcon("Delete", enabled, { editor.deleteSelection() }) { deleteIcon(it) }
             }
             Column(Modifier.padding(end = 8.dp)) {
@@ -197,9 +201,9 @@ private fun SelectionPanel(editor: Editor) {
 
 /** A 44 dp icon button on the selection panel. */
 @Composable
-private fun ActionIcon(label: String, enabled: Boolean, onClick: () -> Unit, icon: androidx.compose.ui.graphics.drawscope.DrawScope.(Color) -> Unit) {
+private fun ActionIcon(label: String, enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, icon: androidx.compose.ui.graphics.drawscope.DrawScope.(Color) -> Unit) {
     Box(
-        Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).clickable(enabled = enabled, onClick = onClick)
+        modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).clickable(enabled = enabled, onClick = onClick)
             .semantics { contentDescription = label }.alpha(if (enabled) 1f else 0.4f),
         contentAlignment = Alignment.Center,
     ) {
@@ -264,6 +268,7 @@ fun chipIcon(item: TrayItem, level: com.schwii.divvyrune.engine.Level, px: Int, 
 private fun Tray(editor: Editor, boardBounds: androidx.compose.ui.geometry.Rect, onPick: () -> Unit, onDragIcon: (Pair<ImageBitmap, Offset>?) -> Unit) {
     val board = editor.board
     board.version   // placed state follows the build
+    val spots = LocalGuideSpots.current
     val px = with(androidx.compose.ui.platform.LocalDensity.current) { 48.dp.roundToPx() }
     val slop = LocalViewConfiguration.current.touchSlop
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -275,7 +280,7 @@ private fun Tray(editor: Editor, boardBounds: androidx.compose.ui.geometry.Rect,
             Image(icon, null,
                 Modifier.size(48.dp).alpha(if (placed) 0.25f else 1f)
                     .semantics { contentDescription = (if (placed) "Placed: " else "Drag to place: ") + editor.chipLabel(item) }
-                    .onGloballyPositioned { origin = it.positionInRoot() }
+                    .onGloballyPositioned { origin = it.positionInRoot(); spots.chips[item] = it.boundsInRoot() }
                     .pointerInput(item, placed, boardBounds) {
                         if (placed) return@pointerInput
                         awaitEachGesture {
@@ -325,7 +330,8 @@ private fun Toolbar(game: Game) {
         if (playing || board.checking) Tool("Speed", Modifier.weight(1f), text = if (speed < 1f) "×½" else "×${speed.toInt()}") {
             board.speed = when (board.speed) { 0.5f -> 1f; 1f -> 4f; 4f -> 16f; else -> 0.5f }; speed = board.speed
         } else Tool("Step", Modifier.weight(1f), icon = { stepIcon(it) }) { board.stepOnce() }
-        Tool("Check", Modifier.weight(1f), check = true, enabled = !board.checking, icon = { checkIcon(it) }) { game.startCheck() }
+        val spots = LocalGuideSpots.current
+        Tool("Check", Modifier.weight(1f).onGloballyPositioned { spots.check = it.boundsInRoot() }, check = true, enabled = !board.checking, icon = { checkIcon(it) }) { game.startCheck() }
     }
 }
 

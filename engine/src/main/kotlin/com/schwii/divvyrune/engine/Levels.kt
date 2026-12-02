@@ -14,13 +14,15 @@ fun Q.toFrac() = Frac(n.toInt(), d.toInt())
  * output's target [out] is the rate it must receive (null means no target). Splitters, convergers and belts are
  * unlimited. Marbles enter and leave on the sides of the build, one port per side, so a level has at most
  * [MAX_PORTS]: its inputs, its outputs and, when the outputs don't take everything, one more for the rest.
- * [name] is a stable id for saves and tests; players see numbers.
+ * [name] is a stable id for saves and tests; players see numbers. A [lesson] (a tutorial level, see [LESSONS]) may be
+ * met by one piece, and its solves never become machines.
  */
 data class Level(
     val name: String,
     val inputs: List<Frac>,
     val out: List<Frac?>,
     val no3: Boolean = false,
+    val lesson: Boolean = false,
 ) {
     /** A one-input level in the older terms: one marble every [t] ticks, each target a share of that input. */
     constructor(name: String, t: Int, shares: List<Frac?>, no3: Boolean = false) :
