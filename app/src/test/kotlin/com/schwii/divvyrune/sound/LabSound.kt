@@ -46,7 +46,7 @@ class LabSound {
                     val sim = Sim(graph, level)
                     val step: () -> Unit = { sim.step() }
                     val score = Score(Random(num * 31 + model.hashCode()))
-                    val synth = Synth(rate)
+                    val synth = Synth(rate).also { it.tune(score.recipe) }
                     val frames = rate / tps
                     val tail = 3 * rate   // let the last notes ring out
                     val pcm = FloatArray((ticks * frames + tail) * 2)

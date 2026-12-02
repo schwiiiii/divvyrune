@@ -21,8 +21,11 @@ import kotlin.math.sqrt
 import kotlin.random.Random
 import kotlinx.serialization.Serializable
 
-/** The instruments the synth plays. */
-enum class Inst { PLUCK, TICK, BELL, KALIMBA, MARIMBA, GLASS, FELT, HAT, KNOCK }
+/** The instruments the synth plays: melodic ones, then percussion. Unpitched ones ([pitched] false) ignore the floor. */
+enum class Inst(val pitched: Boolean = true) {
+    PLUCK, TICK(false), BELL, KALIMBA, MARIMBA, GLASS, FELT, HAT(false), KNOCK,
+    SHAKER(false), CLAP(false), SNARE(false), DRUM, BLOCK, COWBELL,
+}
 
 /** One sound to start, [delay] seconds after its tick: [gain] before the mix, [pan] from -1 (left) to 1 (right). */
 class Note(val inst: Inst, val freq: Float, val gain: Float, val pan: Float, val decay: Float, val delay: Float = 0f)
@@ -39,10 +42,16 @@ data class Mix(
 )
 
 /**
- * What sets off a sound: a marble appearing at an input, leaving a splitter (once a round, or every marble), entering a
- * converger, leaving the build, marbles meeting in one cell, or a splitter's turn moving on to its next exit.
+ * What sets off a sound. The marbles: one appearing at an input, leaving a splitter (once a round, or every marble),
+ * entering a converger, leaving the build, marbles meeting in one cell, a splitter's turn moving on to its next exit,
+ * a marble joining a pile already there ([GROW]), a pile dealt apart into different cells ([SCATTER]), a pile moving on
+ * together ([CARRY]). The build's own ([marble] false, no pitch source: they play the chord): the chord held under
+ * each bar ([PAD]), the bells when every way out comes right ([BLOOM]), a low note on each loop's first step
+ * ([BEAT]), one way out coming right ([RIGHT], its chord's root), the build finding its loop ([FOUND]).
  */
-enum class Role { APPEAR, SPLIT, JOIN, VANISH, STACK, FLIP }
+enum class Role(val marble: Boolean = true) {
+    APPEAR, SPLIT, JOIN, VANISH, STACK, FLIP, PAD(false), BLOOM(false), BEAT(false), GROW, SCATTER, CARRY, RIGHT(false), FOUND(false),
+}
 
 /** A scale or mode: its steps in semitones from the root. Chords need the seven-note ones. */
 enum class Scale(val label: String, val steps: IntArray) {
@@ -138,8 +147,6 @@ class Chord(val tones: IntArray, val right: Boolean, val label: String)
     val pathRing: Boolean = true,
     /** Darker and quieter while the build settles; the sound opens once it finds its loop. */
     val settle: Boolean = true,
-    /** A low note on the first step of every loop. */
-    val downbeat: Boolean = false,
     /** Sounds sit left or right by where they are on the board (off: centred). */
     val pan: Boolean = true,
     /** Pieces and marbles flash when they sound. */
@@ -149,6 +156,53 @@ class Chord(val tones: IntArray, val right: Boolean, val label: String)
     /** Saturation and bit crush on the way out, 0 to 1. */
     val drive: Float = 0f,
     val crush: Float = 0f,
+    /** How loud a beat on the loop's accents plays, and one between them (with [accents] off, every beat is an accent). */
+    val accentGain: Float = 1.25f,
+    val offbeatGain: Float = 0.6f,
+    /** How much each note's loudness varies at random, either way. */
+    val velocity: Float = 0.12f,
+    /** With [buildUp], a new kind of sound comes in every this many ticks (or every loop, if shorter). */
+    val buildStep: Int = 8,
+    /** How much louder a sound gets each time the count of the same sound in one tick doubles. */
+    val repeatBoost: Float = 0.25f,
+    /** The rune's ensemble: more voices doubling splits, joins and inputs, each fading in and out on its own tide. */
+    val ensemble: Boolean = true,
+    val ensembleVol: Float = 0.8f,
+    /** With [settle]: how loud, and how open the filter is, while the build settles. */
+    val settleVol: Float = 0.6f,
+    val settleOpen: Float = 0.35f,
+    /** How far left and right sounds sit, with [pan]. */
+    val panWidth: Float = 0.6f,
+    /** Convergers colour the chords with a 7th. */
+    val sevenths: Boolean = true,
+    /** A way out that isn't right yet hangs on a sus chord (off: a plain triad). */
+    val susChords: Boolean = true,
+    /** The wireframe look swaps wooden instruments for glassy ones. */
+    val wireSkin: Boolean = true,
+    /** How far each tide moves its part of the sound: filter brightness, swell loudness, stereo spread, flange mix, echo feedback. */
+    val filterTide: Float = 0.5f,
+    val swellTide: Float = 0.18f,
+    val spreadTide: Float = 0.45f,
+    val flangeMax: Float = 0.4f,
+    val echoTide: Float = 0.2f,
+    /** How fast the flange sweeps, against its usual rate. */
+    val flangeSpeed: Float = 1f,
+    /** How much goes to the room before every way out is right, and after (× [space]). */
+    val roomBefore: Float = 0.6f,
+    val roomSolved: Float = 1.5f,
+    /** How much goes to the echo before every way out is right, and after (× [space]), and how much each repeat feeds back. */
+    val echoBefore: Float = 0.05f,
+    val echoSolved: Float = 0.3f,
+    val echoFeedback: Float = 0.28f,
+    /** The synth's bus: the room's size and damping, the echo repeats' darkening (Hz), the flange's feedback. */
+    val roomSize: Float = 0.84f,
+    val roomDamp: Float = 0.25f,
+    val echoTone: Float = 2400f,
+    val flangeFeedback: Float = 0.5f,
+    /** The compressor's threshold and the gain after it, and the low cut under everything (Hz). */
+    val compress: Float = 0.1f,
+    val makeup: Float = 2.2f,
+    val lowCut: Float = 35f,
     val parts: Map<Role, Part> = PARTS,
 ) {
     fun part(r: Role) = parts[r] ?: PARTS.getValue(r)
@@ -176,9 +230,18 @@ class Chord(val tones: IntArray, val right: Boolean, val label: String)
             Role.VANISH to Part(Inst.KALIMBA, 0.19f, 0, 1.6f, PitchFrom.MARBLE),
             Role.STACK to Part(Inst.BELL, 0.3f, 0, 1.69f, PitchFrom.MARBLE),
             Role.FLIP to Part(Inst.TICK, 0.66f, 1, 0.05f, PitchFrom.BOARD, on = false),
+            // the build's own sounds: ring is the longest they hold (the pad and the beat hold a bar, up to it)
+            Role.PAD to Part(Inst.FELT, 0.09f, -1, 3.5f, PitchFrom.ROOT),
+            Role.BLOOM to Part(Inst.BELL, 0.12f, 1, 2.4f, PitchFrom.ROOT),
+            Role.BEAT to Part(Inst.FELT, 0.22f, -1, 2.5f, PitchFrom.ROOT, on = false),
+            Role.GROW to Part(Inst.BLOCK, 0.3f, 0, 0.12f, PitchFrom.MARBLE, on = false),
+            Role.SCATTER to Part(Inst.SHAKER, 0.3f, 0, 0.3f, PitchFrom.MARBLE, on = false),
+            Role.CARRY to Part(Inst.HAT, 0.15f, 0, 0.1f, PitchFrom.BOARD, on = false),
+            Role.RIGHT to Part(Inst.COWBELL, 0.25f, 0, 0.4f, PitchFrom.ROOT, on = false),
+            Role.FOUND to Part(Inst.DRUM, 0.4f, -1, 0.8f, PitchFrom.ROOT, on = false),
         )
         /** The order roles come in as a build plays. A marble leaving is always heard. */
-        val LAYERS = listOf(Role.SPLIT, Role.JOIN, Role.STACK, Role.APPEAR, Role.FLIP)
+        val LAYERS = listOf(Role.SPLIT, Role.JOIN, Role.STACK, Role.APPEAR, Role.FLIP, Role.GROW, Role.SCATTER, Role.CARRY)
         /** How far DEPTH and HYBRID move a marble, by how many splitters deep its splitter is. */
         val DEPTH_STEPS = intArrayOf(1, 2, 4, 3, 5, 6)
         /** The modes, bright to dark, walked across the levels. */
@@ -319,6 +382,15 @@ class Score(private val random: Random = Random.Default) {
             val right = exits.map { exitRight(it) }
             val all = exits.isNotEmpty() && right.all { it }
             if (all && !solved) bloom(out)
+            // a way out coming right on its own: its chord's root
+            val rp = recipe.part(Role.RIGHT)
+            if (rp.on && wasRight.size == right.size) right.forEachIndexed { e, ok ->
+                if (ok && !wasRight[e]) out += Note(rp.inst, lifted(freqOf(prog.getOrElse(e) { 0 }, rp.oct), rp.inst), rp.vol, panOf(exits[e]), rp.decay, e * 0.05f)
+            }
+            wasRight = right.toBooleanArray()
+            // the build finding its loop
+            val fp = recipe.part(Role.FOUND)
+            if (fp.on && !settling && pass == 0) out += Note(fp.inst, lifted(freqOf(0, fp.oct), fp.inst), fp.vol, 0f, fp.decay)
             solved = all
             val e = v[4]
             echoTime = min(3.5, (if (e > 0.15) 3.0 else if (e < -0.15) 2.0 else 1.5) * tickSeconds).toFloat()
@@ -332,15 +404,18 @@ class Score(private val random: Random = Random.Default) {
                 }
             }
             sc = if (recipe.exitChords) mode else if (all) recipe.scale.steps else recipe.unfinishedScale.steps
-            if (recipe.downbeat && !settling) out += Note(Inst.FELT, lifted(freqOf(0, -1), Inst.FELT), 0.22f, 0f, min(2.5f, bar * tickSeconds))
+            val beat = recipe.part(Role.BEAT)
+            if (beat.on && !settling) out += Note(beat.inst, lifted(freqOf(0, beat.oct), beat.inst), beat.vol, 0f, min(beat.decay, bar * tickSeconds))
             chord = if (!recipe.exitChords) Chord(IntArray(sc.size) { it }, all, if (all) recipe.scale.label else recipe.unfinishedScale.label)
             else if (exits.isEmpty()) Chord(intArrayOf(0, 2, 4), false, "I") else {
                 val i = round.getOrElse(chordAt) { 0 }
                 val root = if (i < 0) (prog[0] + 5) % 7 else prog[i]
                 val ok = if (i < 0) all else right[i]
-                val tones = if (ok) intArrayOf(root, root + 2, root + 4) + (if (convergers > 0) intArrayOf(root + 6) else IntArray(0))
-                    else intArrayOf(root, root + 3, root + 4)
-                Chord(tones, ok, Recipe.ROMAN[root] + if (!ok) "sus" else if (convergers > 0) "7" else "")
+                val sus = !ok && recipe.susChords
+                val seventh = !sus && convergers > 0 && recipe.sevenths
+                val tones = if (sus) intArrayOf(root, root + 3, root + 4)
+                    else intArrayOf(root, root + 2, root + 4) + (if (seventh) intArrayOf(root + 6) else IntArray(0))
+                Chord(tones, ok, Recipe.ROMAN[root] + if (sus) "sus" else if (seventh) "7" else "")
             }
             if (recipe.exitChords) pad(out, chord!!, max(bar, recipe.minChordTicks) * tickSeconds)
         }
@@ -401,35 +476,55 @@ class Score(private val random: Random = Random.Default) {
             val base = pile.minOf { tone[it.id] ?: 0 }
             for (k in pile.indices) raw += Raw(Role.STACK, pitch(Role.STACK, base + k, 0, j), j, pile[k].id, strum = k)
         }
+        // piles: a marble joining a pile already there (two or more that came on together), a pile dealt apart into
+        // different cells, a pile moving on together
+        for (j in sim.hops.map { it.to }.distinct()) {
+            val pile = sim.n[j].items
+            if (pile.size < 2 || nodes[j].kind == Kind.OUT) continue
+            val groups = pile.groupBy { it.pf }
+            val biggest = groups.values.maxBy { it.size }
+            if (groups.size == 1) raw += Raw(Role.CARRY, pitch(Role.CARRY, tone[pile[0].id] ?: 0, pile.size - 2, j), j, -1)
+            else if (biggest.size >= 2) pile.filter { it !in biggest }.forEachIndexed { k, m ->
+                raw += Raw(Role.GROW, pitch(Role.GROW, tone[m.id] ?: 0, k, j), j, m.id, strum = k)
+            }
+        }
+        val leaving = sim.hops.map { Triple(it.id, it.from, it.to) } + sim.ghosts.map { Triple(it.id, it.from, it.to) }
+        for ((from, ms) in leaving.groupBy { it.second }) {
+            if (ms.size < 2 || ms.map { it.third }.distinct().size < 2) continue
+            val first = ms[0].third
+            ms.filter { it.third != first }.forEachIndexed { k, (id) ->
+                raw += Raw(Role.SCATTER, pitch(Role.SCATTER, tone[id] ?: 0, k, from), from, id, strum = k)
+            }
+        }
 
         // the mix: sounds come in one at a time; repeats merge; only the loudest few sound
         val order = Recipe.LAYERS.filter { (it != Role.SPLIT || splitters > 0) && (it != Role.JOIN || convergers > 0) }
         // how many sounds this tick may play: the swell tide breathes the cap in and out
         val cap = max(1, (maxVoices * (1 - recipe.voiceBreath + recipe.voiceBreath * (1 + v[1]))).roundToInt())
-        val layersIn = if (settling) 0 else (tk - cycle!!.start - 1) / min(cycle.length, 8)
+        val layersIn = if (settling) 0 else (tk - cycle!!.start - 1) / max(1, min(cycle.length, recipe.buildStep))
         val merged = LinkedHashMap<Long, Merge>()
         for (r in raw) {
             if (!recipe.part(r.role).on) continue
             if (recipe.buildUp && r.role != Role.VANISH && order.indexOf(r.role) > layersIn) continue
             val key = r.role.ordinal.toLong() * 10000 + r.deg + 5000
-            val m = merged.getOrPut(key) { Merge(r.role, r.deg, r.strum, recipe.part(r.role).vol) }
+            val m = merged.getOrPut(key) { Merge(r.role, r.deg, r.strum, recipe.part(r.role).vol, recipe.repeatBoost) }
             m.soft = max(m.soft, r.soft)
             m.count++; m.x += nodeX.getOrElse(r.node) { 0.0 }; m.nodes += r.node; if (r.marble >= 0) m.marbles += r.marble
         }
         // ways out first (a marble leaving is always heard), then the loudest
         val picked = merged.values.sortedWith(compareByDescending<Merge> { it.role == Role.VANISH }.thenByDescending { it.gain }).take(cap)
         val norm = 1 / sqrt(max(1.0, picked.size / 2.0))
-        val spread = 0.55 + 0.45 * v[2]
-        val hush = if (settling && recipe.settle) 0.6 else 1.0
-        val acc = if (accent) 1.25 else 0.6
+        val spread = 1 - recipe.spreadTide + recipe.spreadTide * v[2]
+        val hush = if (settling && recipe.settle) recipe.settleVol.toDouble() else 1.0
+        val acc = if (accent) recipe.accentGain.toDouble() else recipe.offbeatGain.toDouble()
         val ring = 0.7 + 0.9 * recipe.weight
         val fl = ArrayList<Flash>()
         for (m in picked) {
             val part = recipe.part(m.role)
             val x = m.x / m.count
-            val pan = if (!recipe.pan) 0.0 else ((x - x0) / max(1.0, x1 - x0) * 2 - 1) * 0.6 * spread
+            val pan = if (!recipe.pan) 0.0 else ((x - x0) / max(1.0, x1 - x0) * 2 - 1) * recipe.panWidth * spread
             val jitter = random.nextDouble() * recipe.humanize
-            val vel = 0.88 + random.nextDouble() * 0.24
+            val vel = 1 - recipe.velocity + random.nextDouble() * 2 * recipe.velocity
             val freq = freqOf(m.deg, part.oct)
             // a marble that has come a long way rings longer
             val first = m.marbles.firstOrNull()
@@ -447,23 +542,27 @@ class Score(private val random: Random = Random.Default) {
 
         // where the effects head
         val sp = recipe.space * 2
-        val light = (1.25 - 0.5 * recipe.weight) * (if (wire) 1.35 else 1.0) * (1 + 0.5 * v[0])
-        val room = (if (solved) 1.5 else 0.6) * sp + if (wire) 0.2 else 0.0
+        val light = (1.25 - 0.5 * recipe.weight) * (if (wire) 1.35 else 1.0) * (1 + recipe.filterTide * v[0])
+        val room = (if (solved) recipe.roomSolved else recipe.roomBefore) * sp + if (wire) 0.2 else 0.0
         mix = Mix(
-            master = (recipe.master * (1 + 0.18 * v[1])).toFloat(),
-            cutoff = min(18000.0, (14000 * (1.0 - recipe.softness).pow(1.6) + 1400) * (if (settling && recipe.settle) 0.35 else 1.0) * light).toFloat(),
+            master = (recipe.master * (1 + recipe.swellTide * v[1])).toFloat(),
+            cutoff = min(18000.0, (14000 * (1.0 - recipe.softness).pow(1.6) + 1400) * (if (settling && recipe.settle) recipe.settleOpen.toDouble() else 1.0) * light).toFloat(),
             reverb = (min(1.0, recipe.reverb * room) * 0.9).toFloat(),
-            echo = ((if (solved) 0.3 else 0.05) * sp).toFloat(),
-            echoFeedback = (0.28 + 0.2 * v[4]).toFloat(),
+            echo = ((if (solved) recipe.echoSolved else recipe.echoBefore) * sp).toFloat(),
+            echoFeedback = (recipe.echoFeedback + recipe.echoTide * v[4]).toFloat().coerceIn(0f, 0.95f),
             echoTime = echoTime,
-            flange = (FLANGE_MAX * max(0.0, v[3])).toFloat(),
-            flangeRate = (0.08 + 0.06 * (1 + v[3])).toFloat(),
+            flange = (recipe.flangeMax * max(0.0, v[3])).toFloat(),
+            flangeRate = ((0.08 + 0.06 * (1 + v[3])) * recipe.flangeSpeed).toFloat(),
             lift = recipe.lift * 1.2f,
         )
         return out
     }
 
     private var echoTime = 0.5f
+    private var wasRight = BooleanArray(0)
+
+    /** Where node [i] sits left to right, as a pan (centred with pan off). */
+    private fun panOf(i: Int): Float = if (!recipe.pan) 0f else (((nodeX.getOrElse(i) { 0.0 } - x0) / max(1.0, x1 - x0) * 2 - 1) * recipe.panWidth).toFloat()
     private val bornLeaving = HashMap<Int, Int>()
 
     private var round = listOf<Int>()   // this round's chords: way-out indices, -1 for the added chord
@@ -471,46 +570,51 @@ class Score(private val random: Random = Random.Default) {
     private var chordPasses = 0
 
     private class Raw(val role: Role, val deg: Int, val node: Int, val marble: Int, val soft: Double = 1.0, val strum: Int = 0)
-    private class Merge(val role: Role, val deg: Int, val strum: Int, val vol: Float) {
+    private class Merge(val role: Role, val deg: Int, val strum: Int, val vol: Float, val boost: Float) {
         var count = 0
         var soft = 0.0
         var x = 0.0
         val nodes = ArrayList<Int>(2)
         val marbles = ArrayList<Int>(2)
-        val gain get() = vol * (1 + 0.25 * log2(count.toDouble()))
+        val gain get() = vol * (1 + boost * log2(count.toDouble()))
     }
 
     /** The solved chord: four soft bells, a little spread. */
     private fun bloom(out: MutableList<Note>) {
+        val p = recipe.part(Role.BLOOM)
+        if (!p.on) return
         intArrayOf(0, 2, 4, 7).forEachIndexed { i, d ->
-            out += Note(Inst.BELL, freqOf(d, 1), 0.12f, ((i - 1.5) * 0.3).toFloat(), 2.4f, i * 0.07f)
+            out += Note(p.inst, lifted(freqOf(d, p.oct), p.inst), p.vol, ((i - 1.5) * 0.3).toFloat(), p.decay, i * 0.07f)
         }
     }
 
-    /** The chord, softly, under the bar. */
+    /** The chord, softly, under the bar: the root at the pad's volume, the other notes at two thirds of it. */
     private fun pad(out: MutableList<Note>, c: Chord, seconds: Float) {
+        val p = recipe.part(Role.PAD)
+        if (!p.on) return
         c.tones.forEachIndexed { i, d ->
-            out += Note(Inst.FELT, lifted(freqOf(d, -1), Inst.FELT), if (i == 0) 0.09f else 0.06f, (i - 1) * 0.25f, min(3.5f, seconds), i * 0.02f)
+            out += Note(p.inst, lifted(freqOf(d, p.oct), p.inst), if (i == 0) p.vol else p.vol * 2 / 3, (i - 1) * 0.25f, min(p.decay, seconds), i * 0.02f)
         }
     }
 
     /** A pitched note under [Recipe.floor] moves up an octave at a time. */
     private fun lifted(f: Float, inst: Inst): Float {
-        if (inst == Inst.TICK || inst == Inst.HAT) return f
+        if (!inst.pitched) return f
         var x = f
         while (x < recipe.floor) x *= 2
         return x
     }
 
     /** The instruments playing [role] now: its own, and the ensemble's voices for it as their tides allow. */
-    fun layersFor(role: Role, base: Inst, wire: Boolean): List<Pair<Inst, Double>> {
+    fun layersFor(role: Role, base: Inst, wireLook: Boolean): List<Pair<Inst, Double>> {
+        val wire = wireLook && recipe.wireSkin
         val out = ArrayList<Pair<Inst, Double>>()
         var most = 0.0
         ensemble.forEachIndexed { i, l ->
             if (l.role != role) return@forEachIndexed
             val g = layerGain(i).toDouble()
             most = max(most, g)
-            if (g > 0.04) out += skin(l.inst, wire) to g * 0.8
+            if (g > 0.04) out += skin(l.inst, wire) to g * recipe.ensembleVol
         }
         out.add(0, skin(base, wire) to 1 - 0.55 * most)
         return out
@@ -577,7 +681,7 @@ class Score(private val random: Random = Random.Default) {
     fun preview(role: Role, wire: Boolean): List<Note> {
         val p = recipe.part(role)
         return listOf(0, 2, 4).mapIndexed { i, d ->
-            val inst = skin(p.inst, wire)
+            val inst = if (role.marble) skin(p.inst, wire && recipe.wireSkin) else p.inst
             Note(inst, lifted(freqOf(d, p.oct), inst), p.vol * 0.5f, 0f, p.decay, i * 0.17f)
         }
     }
@@ -632,10 +736,10 @@ class Score(private val random: Random = Random.Default) {
         pick(Role.SPLIT, min(3, 1 + splitters / 2), splitters)
         pick(Role.JOIN, min(2, convergers), convergers)
         pick(Role.APPEAR, min(2, nI), nO + splitters)
-        ensemble = layers
+        ensemble = if (recipe.ensemble) layers else emptyList()
 
         val primes = runePrimes(level, splitters, convergers, len)
-        val keys = BG + layers.map { "${it.role.name.lowercase()}:${it.inst.name.lowercase()}" }
+        val keys = BG + ensemble.map { "${it.role.name.lowercase()}:${it.inst.name.lowercase()}" }
         val old = tides.associateBy { it.key }
         val base = max(len, 12).toDouble()
         val scale = TIDE_SCALE * 10.0.pow(recipe.tide.toDouble())
@@ -651,12 +755,8 @@ class Score(private val random: Random = Random.Default) {
     }
 
     companion object {
-        /** How loud a marble appearing between the loop's accents is, against one on an accent. */
-
         /** The background tides, in order: filter, swell, spread, flange, echo; the ensemble's voices follow. */
         val BG = listOf("filter", "swell", "spread", "flange", "echo")
-        /** The flange's mix at the top of its tide. */
-        const val FLANGE_MAX = 0.4f
         /** How many glyphs there are for the ensemble's voices, after the background tides' five. */
         const val LAYER_GLYPHS = 7
         internal const val TIDE_SCALE = 0.4   // × 10^Recipe.tide: tide 0 gives the quickest tides

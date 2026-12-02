@@ -5,27 +5,52 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role as A11yRole
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.schwii.divvyrune.game.Game
@@ -33,12 +58,17 @@ import com.schwii.divvyrune.sound.Inst
 import com.schwii.divvyrune.sound.Part
 import com.schwii.divvyrune.sound.PitchFrom
 import com.schwii.divvyrune.sound.Presets
-import com.schwii.divvyrune.sound.Scale
-import com.schwii.divvyrune.sound.SplitMode
 import com.schwii.divvyrune.sound.Recipe
 import com.schwii.divvyrune.sound.Role
+import com.schwii.divvyrune.sound.Scale
+import com.schwii.divvyrune.sound.SplitMode
 import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.ceil
+import kotlin.math.cos
+import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /** What each sound is called in the lab, and when it plays. */
 private val ROLE_NAMES = mapOf(
@@ -48,6 +78,14 @@ private val ROLE_NAMES = mapOf(
     Role.JOIN to ("Converger joins" to "A marble enters a converger"),
     Role.STACK to ("Marbles meet" to "Marbles from different cells meet in one: a strum, a note each"),
     Role.VANISH to ("Marble leaves" to "A marble leaves the build"),
+    Role.PAD to ("Chord pad" to "The chord, held softly under each bar (with exit chords); ring is the longest it holds"),
+    Role.BLOOM to ("Solved bells" to "Four bells up the chord when every way out comes right"),
+    Role.BEAT to ("Mark the loop" to "A low note on the first step of every loop; ring is the longest it holds"),
+    Role.GROW to ("Joins a pile" to "A marble arrives at a pile already there (two or more that came on together)"),
+    Role.SCATTER to ("Leaves a pile" to "A pile is dealt apart: its marbles go on into different cells"),
+    Role.CARRY to ("Pile rolls on" to "A pile moves on together, a beat each tick per pile"),
+    Role.RIGHT to ("Way out comes right" to "One way out comes right, on its chord's root"),
+    Role.FOUND to ("Loop found" to "The build settles into its loop"),
 )
 
 private val SPLIT_NOTES = mapOf(
@@ -57,10 +95,18 @@ private val SPLIT_NOTES = mapOf(
     SplitMode.FAN to "Scale steps up and down by the split step.",
 )
 
+private val PITCH_NAMES = mapOf(
+    PitchFrom.MARBLE to "the marble",
+    PitchFrom.WHICH to "which input / exit",
+    PitchFrom.BOARD to "height on the board",
+    PitchFrom.ROOT to "the root",
+)
+
 /**
  * The sound lab (unlocked by tapping the version in Settings seven times): every part of the sound's tuning, applied
- * live to the build on the board and kept on this device. Copy settings puts what differs from the game's own sound on
- * the clipboard, to be built into the game's defaults.
+ * live to the build on the board and kept on this device. Choices are dropdowns; values are knobs, turned by dragging
+ * right or up. Copy settings puts what differs from the game's own sound on the clipboard, to be built into the game's
+ * defaults.
  */
 @Composable
 internal fun ColumnScope.SoundLabSheet(game: Game) {
@@ -68,7 +114,7 @@ internal fun ColumnScope.SoundLabSheet(game: Game) {
     fun set(v: Recipe) = game.tune(v)
     val context = LocalContext.current
     Title("Sound lab")
-    Text("Tunes the sound live on this device. Copy settings to send your tuning; Reset goes back to the game's own.",
+    Text("Tunes the sound live on this device. Drag a knob right or up to turn it up. Copy settings to send your tuning; Reset goes back to the game's own.",
         style = Body, color = Dim, fontSize = 13.sp)
     Buttons {
         SheetButton("Copy settings", go = true) {
@@ -78,96 +124,158 @@ internal fun ColumnScope.SoundLabSheet(game: Game) {
         SheetButton("Reset") { set(Recipe()) }
     }
 
-    Section("Starting points")
-    Chips(Presets.ALL.map { it.first }, Presets.ALL.indexOfFirst { it.second == r }) { set(Presets.ALL[it].second) }
-
     Section("Listening")
-    Text("Pretend the ways out are", style = Body, color = Dim, fontSize = 12.sp)
-    Chips(listOf("as they are", "all right", "all wrong"), when (game.pretend) { null -> 0; true -> 1; false -> 2 }) {
-        game.pretend = when (it) { 1 -> true; 2 -> false; else -> null }
-    }
+    SideBySide(
+        { m -> Select("Starting point", Presets.ALL.map { it.first }, Presets.ALL.indexOfFirst { it.second == r }, m) { set(Presets.ALL[it].second) } },
+        { m ->
+            Select("Pretend the ways out are", listOf("as they are", "all right", "all wrong"), when (game.pretend) { null -> 0; true -> 1; false -> 2 }, m) {
+                game.pretend = when (it) { 1 -> true; 2 -> false; else -> null }
+            }
+        },
+    )
     Toggle("Phone speaker preview", "Cuts what a phone's speaker can't play (under ~200 Hz), to hear it on headphones", game.phonePreview) { game.previewPhone(it) }
 
     Section("Harmony")
     Toggle("Exit chords", "Each way out owns a chord; off: plain scales, one before solving and one after", r.exitChords) { set(r.copy(exitChords = it)) }
     Toggle("Key walk", "Each level moves the key round the circle of fifths", r.keyWalk) { set(r.copy(keyWalk = it)) }
     Toggle("Mode walk", "The mode darkens across the levels, Lydian to Aeolian; off: the mode below", r.modeWalk) { set(r.copy(modeWalk = it)) }
-    val sevens = Scale.entries.filter { it.sevenNote }
-    Label("Mode (mode walk off)")
-    Chips(sevens.map { it.label }, sevens.indexOf(r.mode)) { set(r.copy(mode = sevens[it])) }
-    Label("Scale once solved (exit chords off)")
-    Chips(Scale.entries.map { it.label }, r.scale.ordinal) { set(r.copy(scale = Scale.entries[it])) }
-    Label("Scale before solving (exit chords off)")
-    Chips(Scale.entries.map { it.label }, r.unfinishedScale.ordinal) { set(r.copy(unfinishedScale = Scale.entries[it])) }
     Toggle("Relative chord", "A round of chords adds the first one's relative while the spread rune is wide", r.relativeChord) { set(r.copy(relativeChord = it)) }
-    LabSlider(game, "Shortest chord", r.minChordTicks.toFloat(), 1f..32f, "${r.minChordTicks} ticks", steps = 30) { r.copy(minChordTicks = it.roundToInt()) }
-    LabSlider(game, "Key", r.root.toFloat(), 36f..60f, "${NOTE_NAMES[r.root % 12]}${r.root / 12 - 1}", steps = 23) { r.copy(root = it.roundToInt()) }
-    LabSlider(game, "Lowest", r.low.toFloat(), -16f..0f, "${r.low} degrees", steps = 15) { r.copy(low = it.roundToInt()) }
-    LabSlider(game, "Highest", r.high.toFloat(), 0f..16f, "+${r.high} degrees", steps = 15) { r.copy(high = it.roundToInt()) }
+    Toggle("Sevenths", "Convergers colour the chords with a 7th", r.sevenths) { set(r.copy(sevenths = it)) }
+    Toggle("Sus while wrong", "A way out that isn't right yet hangs on a sus chord; off: a plain triad", r.susChords) { set(r.copy(susChords = it)) }
+    val sevens = Scale.entries.filter { it.sevenNote }
+    Select("Mode (mode walk off)", sevens.map { it.label }, sevens.indexOf(r.mode)) { set(r.copy(mode = sevens[it])) }
+    SideBySide(
+        { m -> Select("Scale once solved", Scale.entries.map { it.label }, r.scale.ordinal, m) { set(r.copy(scale = Scale.entries[it])) } },
+        { m -> Select("Scale before solving", Scale.entries.map { it.label }, r.unfinishedScale.ordinal, m) { set(r.copy(unfinishedScale = Scale.entries[it])) } },
+    )
+    Label("The scales play with exit chords off.")
+    Knobs {
+        Knob(game, "Key", r.root.toFloat(), 36f..60f, "${NOTE_NAMES[r.root % 12]}${r.root / 12 - 1}", steps = 23) { r.copy(root = it.roundToInt()) }
+        Knob(game, "Shortest chord", r.minChordTicks.toFloat(), 1f..32f, "${r.minChordTicks} t", steps = 30) { r.copy(minChordTicks = it.roundToInt()) }
+        Knob(game, "Lowest", r.low.toFloat(), -16f..0f, "${r.low}", steps = 15) { r.copy(low = it.roundToInt()) }
+        Knob(game, "Highest", r.high.toFloat(), 0f..16f, "+${r.high}", steps = 15) { r.copy(high = it.roundToInt()) }
+    }
 
     Section("Splitters")
-    Chips(SplitMode.entries.map { it.name.lowercase() }, r.splitter.ordinal) { set(r.copy(splitter = SplitMode.entries[it])) }
-    Text(SPLIT_NOTES.getValue(r.splitter), style = Body, color = Dim, fontSize = 12.sp)
-    LabSlider(game, "Split step (fan)", r.splitStep.toFloat(), 1f..4f, "${r.splitStep}", steps = 2) { r.copy(splitStep = it.roundToInt()) }
-    LabSlider(game, "Input spacing", r.inputSpacing.toFloat(), 0f..6f, "${r.inputSpacing}", steps = 5) { r.copy(inputSpacing = it.roundToInt()) }
+    Select("Splitters move pitch by", SplitMode.entries.map { it.name.lowercase() }, r.splitter.ordinal) { set(r.copy(splitter = SplitMode.entries[it])) }
+    Label(SPLIT_NOTES.getValue(r.splitter))
+    Knobs {
+        Knob(game, "Split step (fan)", r.splitStep.toFloat(), 1f..4f, "${r.splitStep}", steps = 2) { r.copy(splitStep = it.roundToInt()) }
+        Knob(game, "Input spacing", r.inputSpacing.toFloat(), 0f..6f, "${r.inputSpacing}", steps = 5) { r.copy(inputSpacing = it.roundToInt()) }
+    }
 
     Section("Rhythm")
-    LabSlider(game, "Tempo", r.tempo, 1f..8f, String.format(Locale.ROOT, "%.2g ticks/s", r.tempo)) { r.copy(tempo = it) }
     Toggle("Splitters sound every marble", "Off: once a round, as the turn wraps", r.splitEvery) { set(r.copy(splitEvery = it)) }
     Toggle("Convergers sound every marble", "Off: only marbles from the first input", r.joinEvery) { set(r.copy(joinEvery = it)) }
     Toggle("Loop accents", "Accents spread evenly through the loop; off-beats play softer", r.accents) { set(r.copy(accents = it)) }
-    LabSlider(game, "Ghost notes", r.ghost, 0f..1f, pct(r.ghost)) { r.copy(ghost = it) }
     Toggle("Build up", "Sounds come in one at a time as a build starts; a marble leaving always sounds", r.buildUp) { set(r.copy(buildUp = it)) }
     Toggle("Settle, then open", "Darker and quieter while the build settles", r.settle) { set(r.copy(settle = it)) }
-    Toggle("Mark the loop", "A low note on the first step of every loop", r.downbeat) { set(r.copy(downbeat = it)) }
     Toggle("Long paths ring", "A marble that has come a long way rings longer", r.pathRing) { set(r.copy(pathRing = it)) }
-    LabSlider(game, "Pile strum", r.strum, 0f..0.12f, ms(r.strum)) { r.copy(strum = it) }
-
-    Section("Sounds")
-    for (role in listOf(Role.APPEAR, Role.SPLIT, Role.FLIP, Role.JOIN, Role.STACK, Role.VANISH)) {
-        val p = r.part(role)
-        fun part(q: Part) = r.copy(parts = r.parts + (role to q))
-        val (name, note) = ROLE_NAMES.getValue(role)
-        Column(Modifier.fillMaxWidth().background(Raise, RoundedCornerShape(8.dp)).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Toggle(name, note, p.on) { set(part(p.copy(on = it))) }
-            Box(Modifier.heightIn(min = 36.dp).background(Panel, RoundedCornerShape(18.dp)).clickable { game.hear(role) }.padding(horizontal = 14.dp, vertical = 8.dp)) {
-                Text("Hear it", style = Body, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-            }
-            Chips(Inst.entries.map { it.name.lowercase() }, p.inst.ordinal) { set(part(p.copy(inst = Inst.entries[it]))) }
-            LabSlider(game, "Volume", p.vol, 0f..1f, pct(p.vol)) { part(p.copy(vol = it)) }
-            LabSlider(game, "Octave", p.oct.toFloat(), -2f..2f, "${if (p.oct > 0) "+" else ""}${p.oct}", steps = 3) { part(p.copy(oct = it.roundToInt())) }
-            LabSlider(game, "Ring", p.decay, 0.02f..4f, String.format(Locale.ROOT, "%.2f s", p.decay)) { part(p.copy(decay = it)) }
-            Label("Pitch from")
-            Chips(PitchFrom.entries.map { it.name.lowercase() }, p.from.ordinal) { set(part(p.copy(from = PitchFrom.entries[it]))) }
-        }
+    Knobs {
+        Knob(game, "Tempo", r.tempo, 1f..8f, String.format(Locale.ROOT, "%.1f/s", r.tempo)) { r.copy(tempo = it) }
+        Knob(game, "Accent", r.accentGain, 0f..2f, pct(r.accentGain)) { r.copy(accentGain = it) }
+        Knob(game, "Off-beat", r.offbeatGain, 0f..2f, pct(r.offbeatGain)) { r.copy(offbeatGain = it) }
+        Knob(game, "Ghost notes", r.ghost, 0f..1f, pct(r.ghost)) { r.copy(ghost = it) }
+        Knob(game, "Velocity spread", r.velocity, 0f..0.5f, "±${pct(r.velocity)}") { r.copy(velocity = it) }
+        Knob(game, "Repeats louder", r.repeatBoost, 0f..1f, pct(r.repeatBoost)) { r.copy(repeatBoost = it) }
+        Knob(game, "Pile strum", r.strum, 0f..0.12f, ms(r.strum)) { r.copy(strum = it) }
+        Knob(game, "Build-up step", r.buildStep.toFloat(), 1f..32f, "${r.buildStep} t", steps = 30) { r.copy(buildStep = it.roundToInt()) }
+        Knob(game, "Settling volume", r.settleVol, 0f..1f, pct(r.settleVol)) { r.copy(settleVol = it) }
+        Knob(game, "Settling brightness", r.settleOpen, 0.05f..1f, pct(r.settleOpen)) { r.copy(settleOpen = it) }
     }
 
-    Section("Voices")
-    LabSlider(game, "Sounds per tick", r.maxVoices.toFloat(), 1f..40f, "${r.maxVoices}", steps = 38) { r.copy(maxVoices = it.roundToInt()) }
-    LabSlider(game, "Breathes with swell", r.voiceBreath, 0f..0.5f, "±${pct(r.voiceBreath)}") { r.copy(voiceBreath = it) }
-    LabSlider(game, "Notes ringing at once", r.synthVoices.toFloat(), 8f..128f, "${r.synthVoices}", steps = 119) { r.copy(synthVoices = it.roundToInt()) }
+    Section("Marbles")
+    for (role in listOf(Role.APPEAR, Role.SPLIT, Role.FLIP, Role.JOIN, Role.VANISH)) SoundCard(game, r, role)
+    Section("Piles")
+    for (role in listOf(Role.STACK, Role.GROW, Role.SCATTER, Role.CARRY)) SoundCard(game, r, role)
+    Section("The build")
+    for (role in listOf(Role.PAD, Role.BEAT, Role.RIGHT, Role.BLOOM, Role.FOUND)) SoundCard(game, r, role)
+
+    Section("Ensemble")
+    Toggle("Rune voices", "More voices double splits, joins and inputs, each fading in and out on its own rune", r.ensemble) { set(r.copy(ensemble = it)) }
+    Toggle("Glassy in wireframe", "The wireframe look swaps wooden instruments for glassy ones", r.wireSkin) { set(r.copy(wireSkin = it)) }
+    Knobs {
+        Knob(game, "Rune voices", r.ensembleVol, 0f..1.5f, pct(r.ensembleVol)) { r.copy(ensembleVol = it) }
+        Knob(game, "Sounds per tick", r.maxVoices.toFloat(), 1f..40f, "${r.maxVoices}", steps = 38) { r.copy(maxVoices = it.roundToInt()) }
+        Knob(game, "Breathes with swell", r.voiceBreath, 0f..0.5f, "±${pct(r.voiceBreath)}") { r.copy(voiceBreath = it) }
+        Knob(game, "Notes ringing", r.synthVoices.toFloat(), 8f..128f, "${r.synthVoices}", steps = 29) { r.copy(synthVoices = it.roundToInt()) }
+    }
 
     Section("Room and tone")
-    LabSlider(game, "Master", r.master, 0f..1f, pct(r.master)) { r.copy(master = it) }
-    LabSlider(game, "Reverb", r.reverb, 0f..1f, pct(r.reverb)) { r.copy(reverb = it) }
-    LabSlider(game, "Space (room, echo)", r.space, 0f..1f, pct(r.space)) { r.copy(space = it) }
-    LabSlider(game, "Softness", r.softness, 0f..1f, pct(r.softness)) { r.copy(softness = it) }
-    LabSlider(game, "Weight", r.weight, 0f..1f, pct(r.weight)) { r.copy(weight = it) }
-    LabSlider(game, "Humanize", r.humanize, 0f..0.03f, ms(r.humanize)) { r.copy(humanize = it) }
     Toggle("Pan by position", "Sounds sit left or right by where they are on the board; off: centred", r.pan) { set(r.copy(pan = it)) }
     Toggle("Flashes", "Pieces and marbles flash when they sound", r.marbleFlash) { set(r.copy(marbleFlash = it)) }
-
-    Section("Small speakers")
-    LabSlider(game, "Low lift", r.lift, 0f..1f, pct(r.lift)) { r.copy(lift = it) }
-    LabSlider(game, "Drive", r.drive, 0f..1f, pct(r.drive)) { r.copy(drive = it) }
-    LabSlider(game, "Crush", r.crush, 0f..1f, if (r.crush <= 0f) "off" else "${(16 - 13 * r.crush).roundToInt()} bits") { r.copy(crush = it) }
-    LabSlider(game, "Floor", r.floor, 0f..400f, if (r.floor < 1f) "off" else "${r.floor.roundToInt()} Hz") { r.copy(floor = it) }
+    Knobs {
+        Knob(game, "Master", r.master, 0f..1f, pct(r.master)) { r.copy(master = it) }
+        Knob(game, "Reverb", r.reverb, 0f..1f, pct(r.reverb)) { r.copy(reverb = it) }
+        Knob(game, "Space (room, echo)", r.space, 0f..1f, pct(r.space)) { r.copy(space = it) }
+        Knob(game, "Softness", r.softness, 0f..1f, pct(r.softness)) { r.copy(softness = it) }
+        Knob(game, "Weight", r.weight, 0f..1f, pct(r.weight)) { r.copy(weight = it) }
+        Knob(game, "Humanize", r.humanize, 0f..0.03f, ms(r.humanize)) { r.copy(humanize = it) }
+        Knob(game, "Pan width", r.panWidth, 0f..1f, pct(r.panWidth)) { r.copy(panWidth = it) }
+        Knob(game, "Room before", r.roomBefore, 0f..2f, pct(r.roomBefore)) { r.copy(roomBefore = it) }
+        Knob(game, "Room solved", r.roomSolved, 0f..2f, pct(r.roomSolved)) { r.copy(roomSolved = it) }
+        Knob(game, "Room size", r.roomSize, 0.5f..0.98f, pct(r.roomSize)) { r.copy(roomSize = it) }
+        Knob(game, "Room damping", r.roomDamp, 0f..0.9f, pct(r.roomDamp)) { r.copy(roomDamp = it) }
+        Knob(game, "Echo before", r.echoBefore, 0f..1f, pct(r.echoBefore)) { r.copy(echoBefore = it) }
+        Knob(game, "Echo solved", r.echoSolved, 0f..1f, pct(r.echoSolved)) { r.copy(echoSolved = it) }
+        Knob(game, "Echo feedback", r.echoFeedback, 0f..0.9f, pct(r.echoFeedback)) { r.copy(echoFeedback = it) }
+        Knob(game, "Echo tone", r.echoTone, 300f..12000f, hz(r.echoTone)) { r.copy(echoTone = it) }
+        Knob(game, "Flange feedback", r.flangeFeedback, 0f..0.9f, pct(r.flangeFeedback)) { r.copy(flangeFeedback = it) }
+    }
 
     Section("Runes")
-    LabSlider(game, "Drift", r.drift, 0f..1f, pct(r.drift)) { r.copy(drift = it) }
-    LabSlider(game, "Tide (slower)", r.tide, 0f..1f, String.format(Locale.ROOT, "×%.1f", Math.pow(10.0, r.tide.toDouble()))) { r.copy(tide = it) }
+    Label("The tides behind the sound: how far they swing, how slowly, and how much each one moves.")
+    Knobs {
+        Knob(game, "Drift", r.drift, 0f..1f, pct(r.drift)) { r.copy(drift = it) }
+        Knob(game, "Tide (slower)", r.tide, 0f..1f, String.format(Locale.ROOT, "×%.1f", Math.pow(10.0, r.tide.toDouble()))) { r.copy(tide = it) }
+        Knob(game, "Filter rune", r.filterTide, 0f..1f, "±${pct(r.filterTide)}") { r.copy(filterTide = it) }
+        Knob(game, "Swell rune", r.swellTide, 0f..0.6f, "±${pct(r.swellTide)}") { r.copy(swellTide = it) }
+        Knob(game, "Spread rune", r.spreadTide, 0f..1f, pct(r.spreadTide)) { r.copy(spreadTide = it) }
+        Knob(game, "Flange rune", r.flangeMax, 0f..1f, pct(r.flangeMax)) { r.copy(flangeMax = it) }
+        Knob(game, "Flange speed", r.flangeSpeed, 0.1f..4f, String.format(Locale.ROOT, "×%.1f", r.flangeSpeed)) { r.copy(flangeSpeed = it) }
+        Knob(game, "Echo rune", r.echoTide, 0f..0.5f, "±${pct(r.echoTide)}") { r.copy(echoTide = it) }
+    }
+
+    Section("Small speakers")
+    Knobs {
+        Knob(game, "Low lift", r.lift, 0f..1f, pct(r.lift)) { r.copy(lift = it) }
+        Knob(game, "Drive", r.drive, 0f..1f, pct(r.drive)) { r.copy(drive = it) }
+        Knob(game, "Crush", r.crush, 0f..1f, if (r.crush <= 0f) "off" else "${(16 - 13 * r.crush).roundToInt()} bit") { r.copy(crush = it) }
+        Knob(game, "Floor", r.floor, 0f..400f, if (r.floor < 1f) "off" else hz(r.floor)) { r.copy(floor = it) }
+        Knob(game, "Compressor", r.compress, 0.02f..1f, pct(r.compress)) { r.copy(compress = it) }
+        Knob(game, "Makeup", r.makeup, 0.5f..4f, String.format(Locale.ROOT, "×%.1f", r.makeup)) { r.copy(makeup = it) }
+        Knob(game, "Low cut", r.lowCut, 10f..300f, hz(r.lowCut)) { r.copy(lowCut = it) }
+    }
 
     Buttons { SheetButton("Close") { game.closeSheet() } }
+}
+
+/** One sound's settings: on or off, hear it, its instrument and pitch source, its volume, octave and ring. */
+@Composable
+private fun SoundCard(game: Game, r: Recipe, role: Role) {
+    val p = r.part(role)
+    fun part(q: Part) = r.copy(parts = r.parts + (role to q))
+    val (name, note) = ROLE_NAMES.getValue(role)
+    Column(Modifier.fillMaxWidth().background(Raise, RoundedCornerShape(8.dp)).padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Toggle(name, note, p.on) { game.tune(part(p.copy(on = it))) }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
+            Select("Instrument", Inst.entries.map { it.name.lowercase() }, p.inst.ordinal, Modifier.weight(1f), bg = Panel) {
+                game.tune(part(p.copy(inst = Inst.entries[it])))
+            }
+            if (role.marble) Select("Pitch from", PitchFrom.entries.map { PITCH_NAMES.getValue(it) }, p.from.ordinal, Modifier.weight(1f), bg = Panel) {
+                game.tune(part(p.copy(from = PitchFrom.entries[it])))
+            }
+            Box(Modifier.heightIn(min = 40.dp).background(Panel, RoundedCornerShape(8.dp)).clickable { game.hear(role) }.padding(horizontal = 12.dp, vertical = 10.dp),
+                contentAlignment = Alignment.Center) {
+                Text("Hear it", style = Body, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            }
+        }
+        Knobs {
+            Knob(game, "Volume", p.vol, 0f..1f, pct(p.vol)) { part(p.copy(vol = it)) }
+            Knob(game, "Octave", p.oct.toFloat(), -2f..2f, "${if (p.oct > 0) "+" else ""}${p.oct}", steps = 3) { part(p.copy(oct = it.roundToInt())) }
+            Knob(game, "Ring", p.decay, 0.02f..4f, String.format(Locale.ROOT, "%.2f s", p.decay)) { part(p.copy(decay = it)) }
+        }
+    }
 }
 
 @Composable
@@ -177,9 +285,17 @@ private val NOTE_NAMES = listOf("C", "C♯", "D", "E♭", "E", "F", "F♯", "G",
 
 private fun pct(x: Float) = "${(x * 100).roundToInt()}%"
 private fun ms(s: Float) = "${(s * 1000).roundToInt()} ms"
+private fun hz(f: Float) = if (f >= 1000f) String.format(Locale.ROOT, "%.1fk", f / 1000) else "${f.roundToInt()} Hz"
 
 @Composable
 private fun Section(text: String) = Text(text, style = Body, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.padding(top = 4.dp))
+
+/** Two settings side by side, each given half the row. */
+@Composable
+private fun SideBySide(a: @Composable (Modifier) -> Unit, b: @Composable (Modifier) -> Unit) =
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
+        a(Modifier.weight(1f)); b(Modifier.weight(1f))
+    }
 
 /** A setting on or off: its name and what off means, and the switch. */
 @Composable
@@ -197,35 +313,124 @@ private fun Toggle(label: String, note: String, on: Boolean, set: (Boolean) -> U
     }
 }
 
-/** A value on a slider: applied live as it moves, kept once let go. */
+/** One of several choices: its name above, the choice in a box that opens a list of them all. */
 @Composable
-private fun LabSlider(
-    game: Game, label: String, value: Float, range: ClosedFloatingPointRange<Float>, shown: String, steps: Int = 0,
-    with: (Float) -> Recipe,
-) {
-    Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth()) {
-            Text(label, style = Body, fontSize = 13.sp, modifier = Modifier.weight(1f))
-            Text(shown, style = BodyTnum, color = Dim, fontSize = 13.sp)
-        }
-        Slider(
-            value = value.coerceIn(range), onValueChange = { game.tune(with(it), keep = false) }, valueRange = range, steps = steps,
-            onValueChangeFinished = { game.keepTuning() },
-            colors = SliderDefaults.colors(thumbColor = Src, activeTrackColor = Src, inactiveTrackColor = Line, activeTickColor = Src, inactiveTickColor = Line),
-            modifier = Modifier.semantics { contentDescription = "$label, $shown" },
-        )
-    }
-}
-
-/** One of several choices, as a scrolling row of chips. */
-@Composable
-private fun Chips(names: List<String>, picked: Int, pick: (Int) -> Unit) {
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        names.forEachIndexed { i, n ->
-            Box(Modifier.heightIn(min = 36.dp).background(if (i == picked) Ink else Panel, RoundedCornerShape(18.dp)).clickable { pick(i) }
-                .padding(horizontal = 12.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
-                Text(n, style = Body, color = if (i == picked) On else Ink, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+private fun Select(label: String, names: List<String>, picked: Int, modifier: Modifier = Modifier.fillMaxWidth(), bg: Color = Raise, pick: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val shown = names.getOrElse(picked) { "custom" }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(label, style = Body, color = Dim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Box {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 40.dp).background(bg, RoundedCornerShape(8.dp)).clickable { open = true }
+                    .semantics { role = A11yRole.DropdownList; contentDescription = "$label, $shown" }.padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(shown, style = Body, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text("▾", style = Body, color = Dim, fontSize = 13.sp)
+            }
+            DropdownMenu(open, { open = false }, containerColor = Raise) {
+                names.forEachIndexed { i, n ->
+                    DropdownMenuItem(
+                        text = { Text(n, style = Body, color = if (i == picked) Src else Ink, fontWeight = if (i == picked) FontWeight.Bold else FontWeight.Medium, fontSize = 14.sp) },
+                        onClick = { open = false; pick(i) },
+                    )
+                }
             }
         }
     }
 }
+
+private val LocalKnobWidth = compositionLocalOf { 80.dp }
+
+/** Knobs in rows, as many to a row as fit the sheet's width (at least three). */
+@Composable
+private fun Knobs(content: @Composable () -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val cols = max(3, (maxWidth / KNOB_CELL).toInt())
+        CompositionLocalProvider(LocalKnobWidth provides maxWidth / cols) {
+            FlowRow(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
+        }
+    }
+}
+
+private val KNOB_CELL: Dp = 80.dp
+/** How far a drag (right, or up) turns a knob from one end to the other. */
+private val KNOB_THROW: Dp = 180.dp
+
+/**
+ * A value on a knob: its name above, the value inside. Dragging right or up turns it up, left or down turns it down;
+ * it applies live as it turns and is kept once let go. A stepped value snaps to its steps, marked by notches round
+ * the dial.
+ */
+@Composable
+private fun Knob(
+    game: Game, label: String, value: Float, range: ClosedFloatingPointRange<Float>, shown: String, steps: Int = 0,
+    with: (Float) -> Recipe,
+) {
+    val lo = range.start
+    val span = range.endInclusive - lo
+    val now by rememberUpdatedState(value)
+    val apply by rememberUpdatedState(with)
+    fun at(f: Float): Float {
+        val x = f.coerceIn(0f, 1f)
+        return if (steps > 0) lo + (x * (steps + 1)).roundToInt() * span / (steps + 1) else lo + x * span
+    }
+    val frac = (value.coerceIn(range) - lo) / span
+    val src = Src; val line = Line; val body = Panel; val ink = Ink
+    Column(Modifier.width(LocalKnobWidth.current).padding(horizontal = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(label, style = Body, color = Dim, fontSize = 11.sp, lineHeight = 13.sp, textAlign = TextAlign.Center, maxLines = 2, minLines = 2,
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth())
+        Box(
+            Modifier.size(64.dp)
+                .semantics {
+                    contentDescription = "$label, $shown"
+                    progressBarRangeInfo = ProgressBarRangeInfo(value.coerceIn(range), range, steps)
+                    setProgress { v -> game.tune(apply(v.coerceIn(range))); true }
+                }
+                .pointerInput(lo, span, steps) {
+                    var turned = 0f
+                    val throwPx = KNOB_THROW.toPx()
+                    detectDragGestures(
+                        onDragStart = { turned = (now.coerceIn(lo, lo + span) - lo) / span },
+                        onDragEnd = { game.keepTuning() },
+                        onDragCancel = { game.keepTuning() },
+                    ) { change, d ->
+                        change.consume()
+                        turned = (turned + (d.x - d.y) / throwPx).coerceIn(0f, 1f)
+                        game.tune(apply(at(turned)), keep = false)
+                    }
+                }
+                .drawBehind {
+                    val c = center
+                    val ring = 24.dp.toPx()
+                    val stroke = 3.5.dp.toPx()
+                    val tl = Offset(c.x - ring, c.y - ring)
+                    val box = Size(ring * 2, ring * 2)
+                    // the notches: every step of a stepped value (thinned past 32), or just the two ends
+                    val marks = if (steps > 0) steps + 2 else 2
+                    val every = max(1, ceil((marks - 1) / 32.0).toInt())
+                    for (k in 0 until marks) {
+                        if (k % every != 0 && k != marks - 1) continue
+                        val a = (START + SWEEP * k / (marks - 1)) * PI.toFloat() / 180
+                        val u = Offset(cos(a), sin(a))
+                        drawLine(if (k <= frac * (marks - 1) + 1e-3f) src else line, c + u * (ring + 4.dp.toPx()), c + u * (ring + 7.5.dp.toPx()), 1.5.dp.toPx(), StrokeCap.Round)
+                    }
+                    drawArc(line, START, SWEEP, false, tl, box, style = Stroke(stroke, cap = StrokeCap.Round))
+                    if (frac > 0f) drawArc(src, START, SWEEP * frac, false, tl, box, style = Stroke(stroke, cap = StrokeCap.Round))
+                    // the knob itself, its pointer at the value
+                    drawCircle(body, ring - stroke)
+                    val a = (START + SWEEP * frac) * PI.toFloat() / 180
+                    val u = Offset(cos(a), sin(a))
+                    drawLine(ink, c + u * (ring - stroke - 5.dp.toPx()), c + u * (ring - stroke - 1.dp.toPx()), 2.dp.toPx(), StrokeCap.Round)
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(shown, style = BodyTnum, fontWeight = FontWeight.Bold, fontSize = 10.sp, maxLines = 1, textAlign = TextAlign.Center)
+        }
+    }
+}
+
+/** The dial runs clockwise from bottom left (135°) through the top to bottom right, 270° in all. */
+private const val START = 135f
+private const val SWEEP = 270f

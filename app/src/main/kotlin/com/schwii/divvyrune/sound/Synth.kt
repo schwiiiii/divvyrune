@@ -28,6 +28,20 @@ class Synth(val rate: Int) {
     @Volatile var crush = 0f
     /** Cuts what a phone's speaker can't play (under ~200 Hz), to hear on headphones what a phone plays. */
     @Volatile var phone = false
+    /** The compressor's threshold and the gain after it, the low cut (Hz), the echo repeats' darkening (Hz), the flange's feedback. */
+    @Volatile var threshold = 0.1f
+    @Volatile var makeup = 2.2f
+    @Volatile var lowCut = 35f
+    @Volatile var echoTone = 2400f
+    @Volatile var flangeFeedback = 0.5f
+
+    /** Takes the bus settings from [r] (the sound lab tunes them). */
+    fun tune(r: Recipe) {
+        maxVoices = r.synthVoices; drive = r.drive; crush = r.crush
+        threshold = r.compress.coerceAtLeast(0.005f); makeup = r.makeup; lowCut = r.lowCut; echoTone = r.echoTone
+        flangeFeedback = r.flangeFeedback.coerceIn(0f, 0.95f)
+        room.size = r.roomSize.coerceIn(0f, 0.98f); room.damp = r.roomDamp.coerceIn(0f, 1f)
+    }
     private val phL = arrayOf(Biquad().apply { highpass(200f, 0.7f, rate) }, Biquad().apply { highpass(200f, 0.7f, rate) })
     private val phR = arrayOf(Biquad().apply { highpass(200f, 0.7f, rate) }, Biquad().apply { highpass(200f, 0.7f, rate) })
 
@@ -61,7 +75,6 @@ class Synth(val rate: Int) {
     private var flPhase = 0.0
     private var comp = 0f
     private var hpL = 0f; private var hpR = 0f
-    private val HP = 1 - exp(-2 * PI.toFloat() * 35f / rate)
     private var quiet = 0L
 
     private val busL = FloatArray(BLOCK); private val busR = FloatArray(BLOCK)
@@ -109,7 +122,9 @@ class Synth(val rate: Int) {
         lpL.lowpass(cutoff.coerceIn(40f, rate * 0.45f), 0.5f, rate); lpR.copy(lpL)
         val echoTarget = (echoTime * rate).coerceIn(1f, echoL.size - 2f)
         val flDepth = 0.0022f * rate; val flBase = 0.003f * rate
-        val lpA = 1 - exp(-2 * PI.toFloat() * 2400f / rate)
+        val lpA = 1 - exp(-2 * PI.toFloat() * echoTone.coerceIn(100f, rate * 0.45f) / rate)
+        val hpA = 1 - exp(-2 * PI.toFloat() * lowCut.coerceIn(1f, 1000f) / rate)
+        val thr = threshold; val gainOut = makeup; val flFb = flangeFeedback
         for (i in 0 until n) {
             val dl = busL[i]; val dr = busR[i]
             // room
@@ -129,7 +144,7 @@ class Synth(val rate: Int) {
             if (flPhase > 1) flPhase -= 1
             val d = flBase + flDepth * sin(2 * PI * flPhase).toFloat()
             val fL = readFrac(flL, flW, d); val fR = readFrac(flR, flW, d)
-            flL[flW] = l + fL * 0.5f; flR[flW] = r + fR * 0.5f
+            flL[flW] = l + fL * flFb; flR[flW] = r + fR * flFb
             flW = (flW + 1) % flL.size
             l += fL * flange; r += fR * flange
             l += liftHpL.process(tanh(6 * liftLpL.process(l - fL * flange))) * lift
@@ -137,13 +152,13 @@ class Synth(val rate: Int) {
             // compressor, then a soft ceiling
             val peak = max(abs(l), abs(r))
             comp += (peak - comp) * if (peak > comp) ATTACK else RELEASE
-            val g = if (comp > THRESHOLD) (THRESHOLD * (comp / THRESHOLD).pow(0.25f)) / comp else 1f
+            val g = if (comp > thr) (thr * (comp / thr).pow(0.25f)) / comp else 1f
             // a gentle low cut under everything, then out
-            l *= g * MAKEUP; r *= g * MAKEUP
+            l *= g * gainOut; r *= g * gainOut
             if (drive > 0f) { val k = 1 + 9 * drive; val t = tanh(k); l = tanh(k * l) / t; r = tanh(k * r) / t }
             if (crush > 0f) { val q = 2f / 2f.pow(16 - 13 * crush); l = kotlin.math.round(l / q) * q; r = kotlin.math.round(r / q) * q }
             if (phone) { l = phL[1].process(phL[0].process(l)); r = phR[1].process(phR[0].process(r)) }
-            hpL += HP * (l - hpL); hpR += HP * (r - hpR)
+            hpL += hpA * (l - hpL); hpR += hpA * (r - hpR)
             out[(off + i) * 2] = tanh(l - hpL)
             out[(off + i) * 2 + 1] = tanh(r - hpR)
         }
@@ -165,8 +180,6 @@ class Synth(val rate: Int) {
     companion object {
         const val BLOCK = 256
         const val MAX_VOICES = 48
-        private const val THRESHOLD = 0.1f
-        private const val MAKEUP = 2.2f
     }
 }
 
@@ -206,12 +219,16 @@ internal class Room(rate: Int) {
     private val apsR = APS.map { Allpass(((it + 23) * s).toInt()) }
     var outL = 0f; private set
     var outR = 0f; private set
+    /** How long the room rings (the combs' feedback) and how dark its tail gets. */
+    @Volatile var size = 0.84f
+    @Volatile var damp = 0.25f
 
     fun process(l: Float, r: Float) {
         val inp = (l + r) * 0.015f
         var a = 0f; var b = 0f
-        for (c in combsL) a += c.process(inp)
-        for (c in combsR) b += c.process(inp)
+        val fb = size; val d = damp
+        for (c in combsL) a += c.process(inp, fb, d)
+        for (c in combsR) b += c.process(inp, fb, d)
         for (p in apsL) a = p.process(a)
         for (p in apsR) b = p.process(b)
         outL = a * 1.5f; outR = b * 1.5f
@@ -219,10 +236,10 @@ internal class Room(rate: Int) {
 
     private class Comb(n: Int) {
         private val buf = FloatArray(maxOf(1, n)); private var i = 0; private var store = 0f
-        fun process(x: Float): Float {
+        fun process(x: Float, fb: Float, damp: Float): Float {
             val y = buf[i]
-            store = y * 0.75f + store * 0.25f
-            buf[i] = x + store * 0.84f
+            store = y * (1 - damp) + store * damp
+            buf[i] = x + store * fb
             i = (i + 1) % buf.size
             return y
         }
@@ -299,6 +316,18 @@ internal abstract class Voice(protected val rate: Int, pan: Float, private var w
             Inst.HAT -> Noise(n, rate, wait, hat = true)
             Inst.BELL -> Bell(n, rate, wait)
             Inst.KNOCK -> Knock(n, rate, wait)
+            Inst.SHAKER -> Shaker(n, rate, wait)
+            Inst.CLAP -> Clap(n, rate, wait)
+            Inst.SNARE -> Snare(n, rate, wait)
+            Inst.DRUM -> Drum(n, rate, wait)
+            // a wood block: two hard partials, gone within a tenth of a second or so
+            Inst.BLOCK -> Partials(n, rate, wait, min(0.15f, n.decay).let { d ->
+                listOf(P(1.0, 1f, 0.0005f, d / n.decay), P(2.7, 0.45f, 0.0005f, d * 0.5f / n.decay))
+            })
+            // a cowbell: two clanging triangle partials a fifth-ish apart
+            Inst.COWBELL -> Partials(n, rate, wait, min(0.5f, n.decay).let { d ->
+                listOf(P(1.0, 0.8f, 0.001f, d / n.decay, tri = true), P(1.48, 0.8f, 0.001f, d / n.decay, tri = true), P(2.9, 0.2f, 0.001f, d * 0.3f / n.decay))
+            })
         }
     }
 
@@ -370,6 +399,59 @@ internal abstract class Voice(protected val rate: Int, pan: Float, private var w
             mp += f * 3.5 / rate
             cp += (f + dev * sine(mp)) / rate
             return sine(cp) * env.at(t)
+        }
+    }
+
+    /** A shaker: bright noise with a soft rise and a short fall. */
+    private class Shaker(n: Note, rate: Int, wait: Int) : Voice(rate, n.pan, wait) {
+        private val bp = Biquad().apply { bandpass(6500f, 1.2f, rate) }
+        private val env = Env(n.gain * 2.2f, 0.015f, n.decay.coerceIn(0.04f, 0.35f), rate)
+        override val length = env.length
+        override fun next() = bp.process(noise()) * env.at(t)
+    }
+
+    /** A hand clap: three quick bursts of mid noise, then a short tail. */
+    private class Clap(n: Note, rate: Int, wait: Int) : Voice(rate, n.pan, wait) {
+        private val bp = Biquad().apply { bandpass(1300f, 1.4f, rate) }
+        private val gap = (0.011f * rate).toInt()
+        private val burst = (0.006f * rate).toInt()
+        private val env = Env(n.gain * 3f, 0.001f, n.decay.coerceIn(0.05f, 0.4f), rate)
+        override val length = 2 * gap + env.length
+        override fun next(): Float {
+            val x = bp.process(noise())
+            if (t < 2 * gap) { val k = t % gap; return if (k < burst) x * n0 * (1 - k.toFloat() / burst) else 0f }
+            return x * env.at(t - 2 * gap)
+        }
+        private val n0 = n.gain * 2.5f
+    }
+
+    /** A snare: a noise rattle over a short tone at the note's pitch (kept under 400 Hz). */
+    private class Snare(n: Note, rate: Int, wait: Int) : Voice(rate, n.pan, wait) {
+        private val hp = Biquad().apply { highpass(1800f, 0.7f, rate) }
+        private val f = n.freq.let { var x = it; while (x > 400f) x /= 2; x }.toDouble()
+        private var ph = 0.0
+        private val rattle = Env(n.gain * 1.6f, 0.001f, n.decay.coerceIn(0.06f, 0.4f), rate)
+        private val body = Env(n.gain * 0.9f, 0.001f, 0.07f, rate)
+        override val length = max(rattle.length, body.length)
+        override fun next(): Float {
+            ph += f / rate
+            val b = if (t < body.length) sine(ph) * body.at(t) else 0f
+            return hp.process(noise()) * rattle.at(t) + b
+        }
+    }
+
+    /** A drum (a tom): a thump that falls to the note's pitch, with a click on top. */
+    private class Drum(n: Note, rate: Int, wait: Int) : Voice(rate, n.pan, wait) {
+        private val f = n.freq.toDouble()
+        private var ph = 0.0
+        private val sweep = 0.06 * rate
+        private val env = Env(n.gain * 1.6f, 0.001f, n.decay.coerceIn(0.08f, 1.5f), rate)
+        private val click = (0.003f * rate).toInt()
+        override val length = env.length
+        override fun next(): Float {
+            ph += f * 1.8.pow(1 - min(1.0, t / sweep)) / rate
+            val c = if (t < click) noise() * 0.4f * (1 - t.toFloat() / click) else 0f
+            return (sine(ph) + c) * env.at(t)
         }
     }
 

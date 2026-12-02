@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import com.schwii.divvyrune.game.Baselines
 import com.schwii.divvyrune.game.Game
 import com.schwii.divvyrune.game.MemoryStore
@@ -100,6 +102,11 @@ class GameScreenshotTest {
         save("screen-settings-lab")
         compose.runOnIdle { g.showSoundLab() }
         save("screen-sound-lab")
+        // further down: knobs, a sound's card, the piles' sounds
+        compose.onNodeWithText("Shortest chord", useUnmergedTree = true).performScrollTo()
+        save("screen-sound-lab-knobs")
+        compose.onNodeWithText("Joins a pile", useUnmergedTree = true).performScrollTo()
+        save("screen-sound-lab-sounds")
     }
 
     @Test fun runes() {
