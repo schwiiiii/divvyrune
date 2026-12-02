@@ -42,7 +42,7 @@ First release.
 - A build needs at least two pieces to pass; levels a single piece could solve are gone.
 - Machines: a level's best builds (fewest pieces, smallest area) become machines you can place in other
   levels as a single piece, from the Machines button in the tray. A machine keeps the sides it was built with and
-  turns like any piece; every piece inside counts. When its level gets a better build it shows an amber dot, and the
+  turns like any piece; every piece inside counts. When its level gets a better build (or an equally good newer one) it shows an amber dot, and the
   next Check moves it to the new build if the sides still match. A level can't be solved with its own machine.
 - A machine shows its whole build inside its cell and marbles run through it in view. Only builds whose inputs and
   outputs line up across the middle (left and right on one row, top and bottom in one column) become machines, so
@@ -74,7 +74,8 @@ First release.
 - Levels shown as numbered cards: solved ones outlined green with their solution, started ones with the build so far.
   The sheet opens at the level you're on.
 - Level builder: set up to three inputs' rates, up to three targets and whether 3-way splits are allowed (or let Surprise me
-  pick a target), build a solution, and once it passes Check save it to Your levels to play again.
+  pick a target), build a solution, and once it passes Check save it to Your levels to play again. A saved level
+  opens on its solution, solved, and that solution is a machine for other levels.
 - A build behaves the same however its pieces were placed, and the same after the app restarts.
 - Live readouts: the input's rate and each output's measured share, with sparklines.
 - Marbles never wait: a cell holds as many as reach it, so nothing jams. Marbles that meet travel on together, a

@@ -28,10 +28,13 @@ import kotlinx.serialization.json.Json
     val pieces: Int = -1, val area: Int = -1,
     val piecesBuild: String? = null, val areaBuild: String? = null,
 ) {
-    /** With a solve of metrics [m] by the build named [build]: each metric it betters (or ties first) takes it. */
+    /**
+     * With a solve of metrics [m] by the build named [build]: each metric it betters or ties takes it, so the newest of
+     * equally good builds is the level's machine.
+     */
     fun with(m: Metrics, build: String? = null): Best {
-        val p = pieces < 0 || m.pieces < pieces
-        val a = area < 0 || m.area < area
+        val p = pieces < 0 || m.pieces <= pieces
+        val a = area < 0 || m.area <= area
         return Best(
             if (p) m.pieces else pieces, if (a) m.area else area,
             if (p) build ?: piecesBuild else piecesBuild, if (a) build ?: areaBuild else areaBuild,
@@ -224,7 +227,9 @@ class Saves(private val store: SaveStore) {
         val best = (l.best ?: Best()).with(m, hash)
         val nl = l.copy(best = best, solution = l.build, checked = checked)
         val at = best.machines.firstOrNull { it.first == hash }?.second
-        put(data.copy(levels = data.levels + (name to nl), machines = if (at != null) data.machines + (hash to MachineSave(code, name, at)) else data.machines))
+        // the builder doesn't take back a machine that a saved custom level now owns
+        val owner = data.machines[hash]?.level?.takeIf { name == BUILDER && it != BUILDER } ?: name
+        put(data.copy(levels = data.levels + (name to nl), machines = if (at != null) data.machines + (hash to MachineSave(code, owner, at)) else data.machines))
         return nl.best
     }
 
@@ -251,10 +256,20 @@ class Saves(private val store: SaveStore) {
 
     val custom: List<CustomLevel> get() = data.custom
 
-    /** Saves [def] as a custom level, proved by [solution]; returns it. */
+    /**
+     * Saves [def] as a custom level, proved by [solution]; returns it. The builder's results go with it: the new level
+     * opens on its solution, solved, with the builder's bests and their machines; the builder keeps its build, its
+     * results cleared.
+     */
     fun addCustom(def: LevelDef, solution: String): CustomLevel {
         val c = CustomLevel(data.nextCustom, def, solution)
-        put(data.copy(custom = data.custom + c, nextCustom = data.nextCustom + 1))
+        val from = level(BUILDER)
+        val mine = from.best?.machines?.map { it.first }.orEmpty()
+        put(data.copy(
+            custom = data.custom + c, nextCustom = data.nextCustom + 1,
+            levels = data.levels + (c.name to from.copy(build = solution)) + (BUILDER to from.copy(best = null, solution = null, checked = null)),
+            machines = data.machines.mapValues { (h, m) -> if (h in mine && m.level == BUILDER) m.copy(level = c.name) else m },
+        ))
         return c
     }
 

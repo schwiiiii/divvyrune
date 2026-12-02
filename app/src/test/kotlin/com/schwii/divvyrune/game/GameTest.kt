@@ -49,6 +49,14 @@ class GameTest {
         assertTrue(g.board.tiles.isEmpty())
     }
 
+    @Test fun `a build as good as the best takes its place, the newest of equals`() {
+        val m = com.schwii.divvyrune.engine.Metrics(9, 6, 2, 1, 4, 4)
+        val b = Best().with(m, "old").with(m, "new")
+        assertEquals("new", b.piecesBuild); assertEquals("new", b.areaBuild)
+        val worse = b.with(com.schwii.divvyrune.engine.Metrics(10, 8, 2, 1, 5, 5), "worse")
+        assertEquals(b, worse)
+    }
+
     @Test fun `best keeps each metric's best, even from different builds`() {
         val g = Game(Saves(MemoryStore()))
         val a = Best(5, 30); val b = Best(9, 12)
@@ -155,9 +163,12 @@ class GameTest {
         assertEquals(LEVELS.size + 1, g.levelCount)
         assertTrue("the builder is still open", g.inBuilder)
         assertEquals("C1", g.label(LEVELS.size))
+        assertNull("the builder's pass went with it", g.saved(g.builderIndex).solution)
         val again = Game(Saves(store))
         again.loadLevel(LEVELS.size)
-        assertTrue(again.board.tiles.isEmpty())
+        assertEquals("the new level opens on its solution, solved", decodeGrid(quarter).tiles, again.board.tiles)
+        assertEquals(quarter, again.saved(LEVELS.size).solution)
+        assertTrue(again.best(LEVELS.size)!!.pieces > 0)
         assertEquals(listOf(Frac(1, 8), Frac(3, 8)), again.level.out)
     }
 
@@ -263,6 +274,32 @@ class GameTest {
         val now = g.board.tiles.values.single { it.kind == Kind.MACHINE }.ref
         assertEquals(com.schwii.divvyrune.engine.machineOf(decodeGrid(straight).tiles!!).first, now)
         assertFalse(g.outdated(now!!))
+    }
+
+    @Test fun `a saved custom level's solution is a machine, and a better solve updates it where it's used`() {
+        val store = MemoryStore()
+        val g = Game(Saves(store))
+        val first = "IR SL6 LR LR CR3\n.. ST3 LR LR LT\n.. TB .. .. .."
+        g.openBuilder(); g.updateDraft(LevelDef(listOf("1/2"), listOf("1/8", "3/8")))
+        g.buildFromText(first); check(g); g.saveCustom()
+        val c1 = LEVELS.size
+        val a = com.schwii.divvyrune.engine.machineOf(decodeGrid(first).tiles!!).first
+        assertEquals("the builder's machine now belongs to C1", "custom-1", Saves(store).machine(a)!!.level)
+        // used in another level (level 1 has the same rates)
+        g.loadLevel(0)
+        assertEquals(listOf(a), g.machineChoices().map { it.hash })
+        assertNull(g.buildFromText(".. IB\n.. TB\n.. #$a.1"))
+        // C1 re-solved with a better build: it's the machine now
+        g.loadLevel(c1); assertNull(g.buildFromText(straight)); assertTrue(check(g).verdict.solved)
+        val b = com.schwii.divvyrune.engine.machineOf(decodeGrid(straight).tiles!!).first
+        g.loadLevel(0)
+        assertEquals(listOf(b), g.machineChoices().map { it.hash })
+        assertTrue(g.outdated(a))
+        assertTrue(check(g).verdict.solved)
+        assertEquals("Check moves the placed machine to the newer build", b, g.board.tiles.values.single { it.kind == Kind.MACHINE }.ref)
+        // the builder re-checking the first build doesn't take C1's machines back
+        g.openBuilder(); g.buildFromText(first); check(g)
+        assertEquals("custom-1", Saves(store).machine(b)!!.level)
     }
 
     @Test fun `level names are unique`() {
