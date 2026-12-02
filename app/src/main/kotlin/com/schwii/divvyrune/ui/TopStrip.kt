@@ -66,20 +66,21 @@ fun TopStrip(game: Game) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    buildAnnotatedString {
-                        withStyle(SpanStyle(color = Src)) { append(game.label(game.levelIndex)) }
-                        append(" ▾")
-                    },
-                    Modifier.heightIn(min = 36.dp).clickable { game.showLevels() }.padding(top = 9.dp, end = 4.dp)
-                        .semantics { contentDescription = "Levels" },
-                    style = Body, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
+                // the level's name, then its menu mark; a long name gives way (ellipsized), the mark and Design don't
+                Row(
+                    Modifier.weight(1f, fill = false).heightIn(min = 36.dp).clickable { game.showLevels() }.padding(end = 4.dp)
+                        .semantics(mergeDescendants = true) { contentDescription = "Levels" },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(game.label(game.levelIndex), Modifier.weight(1f, fill = false), style = Body, color = Src, fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(" ▾", style = Body, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1, softWrap = false)
+                }
                 // in the builder: the level's design
                 if (game.inBuilder) Text(
                     "Design", Modifier.heightIn(min = 36.dp).background(Raise, RoundedCornerShape(50)).clickable { game.showBuilder() }
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                    style = Body, fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    style = Body, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, softWrap = false,
                 )
             }
             Stat("pieces", m.pieces.toString())
