@@ -70,6 +70,7 @@ import com.schwii.divvyrune.engine.LETTERS
 import com.schwii.divvyrune.engine.LEVELS
 import com.schwii.divvyrune.engine.Level
 import com.schwii.divvyrune.engine.Tile
+import com.schwii.divvyrune.engine.LESSONS
 import com.schwii.divvyrune.engine.decodeGrid
 import com.schwii.divvyrune.engine.encodeGrid
 import com.schwii.divvyrune.engine.encodeLine
@@ -205,9 +206,12 @@ private fun MetricBlock(label: String, value: String, note: String, best: String
 @Composable
 private fun ColumnScope.LevelsSheet(game: Game) {
     Title("Levels")
-    CardGrid((0 until LEVELS.size).toList()) { i, m -> LevelCard(game, i, m.current(i == game.levelIndex)) }
+    Text("Learn", style = Body, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+    CardGrid((0 until game.firstLevel).toList()) { i, m -> LevelCard(game, i, m.current(i == game.levelIndex)) }
+    Text("Puzzles", style = Body, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.padding(top = 4.dp))
+    CardGrid((game.firstLevel until game.firstLevel + LEVELS.size).toList()) { i, m -> LevelCard(game, i, m.current(i == game.levelIndex)) }
     Text("Your levels", style = Body, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.padding(top = 4.dp))
-    CardGrid((LEVELS.size..game.levelCount).toList()) { i, m ->
+    CardGrid((game.firstLevel + LEVELS.size..game.levelCount).toList()) { i, m ->
         if (i < game.levelCount) LevelCard(game, i, m.current(i == game.levelIndex)) else NewLevelCard(game, m.current(game.inBuilder))
     }
     Buttons {
@@ -266,7 +270,8 @@ private fun LevelCard(game: Game, i: Int, modifier: Modifier) {
     val saved = game.saved(i)
     val best = saved.best
     val shown = (if (best != null) saved.solution else null) ?: saved.build
-    val tiles = remember(level, shown) { shown.takeIf { it.isNotBlank() }?.let { decodeGrid(it).tiles }?.takeIf { it.isNotEmpty() } }
+    val tiles = remember(level, shown) { shown.takeIf { it.isNotBlank() }?.let { decodeGrid(it, settle = !level.lesson).tiles }?.takeIf { it.isNotEmpty() }
+        ?: LESSONS.firstOrNull { it.level == level }?.startTiles }
     val density = LocalDensity.current
     val px = with(density) { 100.dp.roundToPx() }
     val shape = RoundedCornerShape(10.dp)
