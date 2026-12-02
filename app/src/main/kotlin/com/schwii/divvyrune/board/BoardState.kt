@@ -206,7 +206,10 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
     fun screenY(y: Int) = oy + (y + 0.5f) * z
     fun cellAt(sx: Float, sy: Float) = Cell(kotlin.math.floor((sx - ox) / z).toInt(), kotlin.math.floor((sy - oy) / z).toInt())
 
-    /** Advances the simulation by [dtMs] of real time at [TICKS_PER_SECOND] times [speed]. */
+    /** Ticks a second at ×1 (the sound lab's tempo sets it). */
+    var ticksPerSecond = TICKS_PER_SECOND
+
+    /** Advances the simulation by [dtMs] of real time at [ticksPerSecond] times [speed]. */
     fun advance(dtMs: Float) {
         clockMs += dtMs.coerceAtMost(100f)
         val dt = dtMs.coerceAtMost(100f) / 1000f
@@ -216,7 +219,7 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
             repeat(40) { if (checking) checkStep() }
             alpha = 1f
         } else if (playing) {
-            val tickMs = 1000f / (TICKS_PER_SECOND * speed)
+            val tickMs = 1000f / (ticksPerSecond * speed)
             acc += dtMs.coerceAtMost(100f)
             while (acc >= tickMs) { acc -= tickMs; step(); if (sim.tick % 8 == 0) sampleHist(); onLiveTick?.invoke() }
             alpha = acc / tickMs

@@ -28,7 +28,9 @@ First release.
   underneath (filter, room, echo, flange, which instruments play), drawn from the build's pieces, numbers and loop, so
   it never plays quite the same way twice. Wood sounds woody, wireframe glassy. Sound can be turned off in Settings.
 - A hidden sound lab (tap the version line in Settings seven times) tunes every part of the sound live on the build
-  you're playing, and copies the tuning out to share.
+  you're playing: harmony and scales, how splitters move pitch, rhythm, tempo, each sound (on or off, instrument,
+  level, octave, ring), the room and small-speaker settings, with presets, a phone speaker preview and a way to
+  pretend the build is solved. It copies the tuning out to share.
 - When the flange rune swells and the sound starts to warble, the board ripples gently with it, its lines unbroken.
 - Runes: lit runes turn as the build plays; tap one to hold it where it is (it dims) and hear what it moves. Held
   runes stay held on that level.

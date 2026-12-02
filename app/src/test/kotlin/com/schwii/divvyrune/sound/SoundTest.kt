@@ -127,6 +127,50 @@ class SoundTest {
         assertEquals(all2, every)
     }
 
+    @Test fun `every preset plays real notes through the engine`() {
+        for ((name, recipe) in Presets.ALL) {
+            val run = Run(ninths, levelNamed("Ninths")).also { it.score.recipe = recipe }
+            var notes = 0
+            repeat(300) { notes += run.tick(true).onEach { n -> assertTrue("$name: ${n.freq} Hz", n.freq.isFinite() && n.freq > 20f && n.gain.isFinite()) }.size }
+            assertTrue("$name plays", notes > 100)
+        }
+        assertEquals(setOf(SplitMode.CHORD, SplitMode.HYBRID), Presets.ALL.map { it.second.splitter }.toSet())
+    }
+
+    @Test fun `without exit chords every pitched note is on the chosen scale, by every splitter mode`() {
+        for (mode in SplitMode.entries) for (scale in listOf(Scale.HIRAJOSHI, Scale.MINOR_PENTATONIC, Scale.DORIAN)) {
+            val recipe = Recipe(exitChords = false, keyWalk = false, scale = scale, unfinishedScale = scale, splitter = mode, floor = 0f)
+            val run = Run(ninths, levelNamed("Ninths")).also { it.score.recipe = recipe }
+            repeat(300) { t ->
+                val notes = run.tick(t % 2 == 0)
+                if (t < 20) return@repeat
+                for (n in notes) {
+                    if (n.inst == Inst.TICK || n.inst == Inst.HAT || n.inst == Inst.KNOCK) continue
+                    val semis = Math.floorMod((12 * log2(n.freq / 2 / 440.0) + 69 - recipe.root).roundToInt(), 12)
+                    assertTrue("$mode $scale: ${n.freq} Hz is $semis semitones up", semis in scale.steps.toList())
+                }
+            }
+        }
+    }
+
+    @Test fun `the splitter's flip sounds when it's on`() {
+        fun flips(on: Boolean): Int {
+            val run = Run(ninths, levelNamed("Ninths")).also { it.score.recipe = Recipe(parts = Recipe.PARTS + (Role.FLIP to Recipe.PARTS.getValue(Role.FLIP).copy(on = on)), buildUp = false) }
+            var n = 0
+            repeat(200) { run.tick(true); n += run.score.flashes.count { it.role == Role.FLIP } }
+            return n
+        }
+        assertEquals(0, flips(false))
+        assertTrue(flips(true) > 0)
+    }
+
+    @Test fun `drive, crush and the phone preview keep the output finite`() {
+        val synth = Synth(44100).apply { drive = 1f; crush = 1f; phone = true }
+        val run = Run(ninths, levelNamed("Ninths"))
+        val buf = FloatArray(44100 / 3 * 2)
+        repeat(60) { synth.play(run.tick(true), run.score.mix); synth.render(buf, 44100 / 3); assertTrue(buf.all { it.isFinite() && kotlin.math.abs(it) <= 1f }) }
+    }
+
     @Test fun `a splitter sounds once a round`() {
         val r = Run(ninths, levelNamed("Ninths"))
         repeat(200) { r.tick(true) }

@@ -23,6 +23,13 @@ class Synth(val rate: Int) {
     @Volatile var rendered = 0L; private set
     /** The most notes ringing at once; past it the oldest is cut (the sound lab tunes it). */
     @Volatile var maxVoices = MAX_VOICES
+    /** Saturation and bit crush on the way out, 0 to 1 (the sound lab tunes them). */
+    @Volatile var drive = 0f
+    @Volatile var crush = 0f
+    /** Cuts what a phone's speaker can't play (under ~200 Hz), to hear on headphones what a phone plays. */
+    @Volatile var phone = false
+    private val phL = arrayOf(Biquad().apply { highpass(200f, 0.7f, rate) }, Biquad().apply { highpass(200f, 0.7f, rate) })
+    private val phR = arrayOf(Biquad().apply { highpass(200f, 0.7f, rate) }, Biquad().apply { highpass(200f, 0.7f, rate) })
 
     private val voices = ArrayList<Voice>()
     private val pending = ArrayList<Pending>()
@@ -133,6 +140,9 @@ class Synth(val rate: Int) {
             val g = if (comp > THRESHOLD) (THRESHOLD * (comp / THRESHOLD).pow(0.25f)) / comp else 1f
             // a gentle low cut under everything, then out
             l *= g * MAKEUP; r *= g * MAKEUP
+            if (drive > 0f) { val k = 1 + 9 * drive; val t = tanh(k); l = tanh(k * l) / t; r = tanh(k * r) / t }
+            if (crush > 0f) { val q = 2f / 2f.pow(16 - 13 * crush); l = kotlin.math.round(l / q) * q; r = kotlin.math.round(r / q) * q }
+            if (phone) { l = phL[1].process(phL[0].process(l)); r = phR[1].process(phR[0].process(r)) }
             hpL += HP * (l - hpL); hpR += HP * (r - hpR)
             out[(off + i) * 2] = tanh(l - hpL)
             out[(off + i) * 2 + 1] = tanh(r - hpR)

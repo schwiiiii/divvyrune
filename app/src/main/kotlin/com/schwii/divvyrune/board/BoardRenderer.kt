@@ -391,9 +391,9 @@ private const val MARBLE_PULSE_MS = 650f
 /** How far apart marbles sharing a route string out, as a share of a cell's route. */
 private const val PILE_GAP = 0.2f
 
-/** Each sound's flash colour: splits gold, ways out green, joins, piles and inputs a light highlight (white on wireframe). */
+/** Each sound's flash colour: splits and flips gold, ways out green, joins, piles and inputs a light highlight (white on wireframe). */
 private fun pulseColor(r: com.schwii.divvyrune.sound.Role): Int = when (r) {
-    com.schwii.divvyrune.sound.Role.SPLIT -> Palette.stainSrc
+    com.schwii.divvyrune.sound.Role.SPLIT, com.schwii.divvyrune.sound.Role.FLIP -> Palette.stainSrc
     com.schwii.divvyrune.sound.Role.VANISH -> Palette.stainOut
     com.schwii.divvyrune.sound.Role.JOIN, com.schwii.divvyrune.sound.Role.APPEAR, com.schwii.divvyrune.sound.Role.STACK ->
         if (com.schwii.divvyrune.wood.Look.wire) Palette.ink else android.graphics.Color.rgb(0xff, 0xf6, 0xe0)

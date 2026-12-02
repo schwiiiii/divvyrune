@@ -319,5 +319,7 @@ class GameTest {
         assertEquals(r, Game(Saves(store)).score.recipe)
         g.tune(com.schwii.divvyrune.sound.Recipe())
         assertNull("the game's own sound saves nothing", Saves(store).recipe)
+        g.tune(com.schwii.divvyrune.sound.Recipe(tempo = 4f))
+        assertEquals("tempo is ticks a second at the default speed, ×½", 8f, g.board.ticksPerSecond)
     }
 }
