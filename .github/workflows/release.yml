@@ -7,10 +7,13 @@ name: Release build
 # 1.0.0.K with versionCode = 1.0.0's code + K, where K counts the commits since the v1.0.0 tag. It always sorts
 # after the release it follows and before the next one, so installed copies update either way.
 # Needs the signing secrets; until they exist this skips without failing.
+# "Run workflow" (Actions tab) runs it by hand on main or a v* tag, for when a push didn't start it; a development
+# build that's already published is skipped, and any other branch publishes nothing.
 on:
   push:
     branches: [main]
     tags: ['v*']
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -36,7 +39,13 @@ jobs:
       - name: Work out the version
         if: env.HAS_KEY == 'true'
         id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          if [ "$GITHUB_REF_TYPE" != tag ] && [ "$GITHUB_REF_NAME" != main ]; then
+            echo "::notice::Builds publish only from main or a v* tag, not $GITHUB_REF_NAME."
+            echo "kind=none" >> "$GITHUB_OUTPUT"; exit 0
+          fi
           src_name=$(sed -n 's/.*DIVVYRUNE_VERSION_NAME") ?: "\(.*\)"/\1/p' app/build.gradle.kts)
           src_code=$(sed -n 's/.*DIVVYRUNE_VERSION_CODE")?.toInt() ?: \([0-9_]*\)/\1/p' app/build.gradle.kts | tr -d _)
           if [ "$GITHUB_REF_TYPE" = tag ]; then
@@ -52,6 +61,10 @@ jobs:
           if [ -z "$last" ]; then
             # before the first release: 0.9.N, N = commits on main; above the old Build N codes, below 1.0.0
             n=$(git rev-list --count HEAD)
+            if gh release view "dev-0.9.$n" > /dev/null 2>&1; then
+              echo "::notice::Development build 0.9.$n is already published."
+              echo "kind=none" >> "$GITHUB_OUTPUT"; exit 0
+            fi
             echo "kind=dev" >> "$GITHUB_OUTPUT"
             echo "name=0.9.$n" >> "$GITHUB_OUTPUT"
             echo "code=$((900000 + n))" >> "$GITHUB_OUTPUT"
@@ -61,6 +74,10 @@ jobs:
           IFS=. read -r major minor patch <<< "$base"
           k=$(git rev-list --count "$last"..HEAD)
           if [ "$k" -gt 99 ]; then echo "::error::$k commits since $last; release a new version first."; exit 1; fi
+          if gh release view "dev-$base.$k" > /dev/null 2>&1; then
+            echo "::notice::Development build $base.$k is already published."
+            echo "kind=none" >> "$GITHUB_OUTPUT"; exit 0
+          fi
           echo "kind=dev" >> "$GITHUB_OUTPUT"
           echo "name=$base.$k" >> "$GITHUB_OUTPUT"
           echo "code=$((major * 1000000 + minor * 10000 + patch * 100 + k))" >> "$GITHUB_OUTPUT"
