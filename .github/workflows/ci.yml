@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # "Run workflow" (Actions tab) runs it by hand on any branch, for when a push didn't start it
+  workflow_dispatch:
 
 jobs:
   build:
