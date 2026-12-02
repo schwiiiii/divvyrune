@@ -395,6 +395,5 @@ private const val PILE_GAP = 0.2f
 private fun pulseColor(r: com.schwii.divvyrune.sound.Role): Int = when (r) {
     com.schwii.divvyrune.sound.Role.SPLIT, com.schwii.divvyrune.sound.Role.FLIP -> Palette.stainSrc
     com.schwii.divvyrune.sound.Role.VANISH -> Palette.stainOut
-    com.schwii.divvyrune.sound.Role.JOIN, com.schwii.divvyrune.sound.Role.APPEAR, com.schwii.divvyrune.sound.Role.STACK ->
-        if (com.schwii.divvyrune.wood.Look.wire) Palette.ink else android.graphics.Color.rgb(0xff, 0xf6, 0xe0)
+    else -> if (com.schwii.divvyrune.wood.Look.wire) Palette.ink else android.graphics.Color.rgb(0xff, 0xf6, 0xe0)
 }

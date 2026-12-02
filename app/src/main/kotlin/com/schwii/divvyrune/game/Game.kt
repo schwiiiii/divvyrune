@@ -140,7 +140,7 @@ class Game(
     private fun applyRecipe() {
         score.recipe = recipe
         board.ticksPerSecond = recipe.tempo * 2   // the default speed is ×½
-        out?.synth?.let { it.maxVoices = recipe.synthVoices; it.drive = recipe.drive; it.crush = recipe.crush }
+        out?.synth?.tune(recipe)
     }
 
     /** The sound lab's pretence: every way out right (true), every one wrong (false), or as they are (null). Not kept. */
@@ -167,7 +167,7 @@ class Game(
             1f / (board.ticksPerSecond * board.speed), if (board.speed > 1f) 3 else recipe.maxVoices)
         val heard = soundOn && board.speed < 16f
         if (heard) board.flash(score.flashes)   // only what's heard flashes
-        board.warbleTo(if (heard) score.mix.flange / Score.FLANGE_MAX else 0f, score.mix.flangeRate)   // and only a heard warble ripples
+        board.warbleTo(if (heard) score.mix.flange / recipe.flangeMax.coerceAtLeast(0.01f) else 0f, score.mix.flangeRate)   // and only a heard warble ripples
         val synth = out?.synth ?: return
         if (heard) synth.play(notes, score.mix) else synth.steer(score.mix)
     }

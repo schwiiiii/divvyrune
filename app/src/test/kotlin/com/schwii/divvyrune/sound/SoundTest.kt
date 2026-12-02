@@ -92,6 +92,43 @@ class SoundTest {
         assertTrue("the room opens", r.score.mix.reverb > 0.5f && r.score.mix.echo > 0.5f)
     }
 
+    @Test fun `every sound can be turned off, the build's own included`() {
+        val r = Run(ninths, levelNamed("Ninths"))
+        r.score.recipe = Recipe(parts = Role.entries.associateWith { Recipe.PARTS.getValue(it).copy(on = false) })
+        val notes = (1..300).flatMap { r.tick(it > 150) }
+        assertTrue("$notes", notes.isEmpty())
+        // and on again: the pad, the solved bells and the loop's mark each play
+        val on = Run(ninths, levelNamed("Ninths"))
+        on.score.recipe = Recipe(parts = Recipe.PARTS + (Role.BEAT to Recipe.PARTS.getValue(Role.BEAT).copy(on = true, inst = Inst.MARIMBA)) +
+            (Role.PAD to Recipe.PARTS.getValue(Role.PAD).copy(inst = Inst.GLASS)) + (Role.BLOOM to Recipe.PARTS.getValue(Role.BLOOM).copy(inst = Inst.KNOCK)))
+        val all = (1..300).flatMap { on.tick(it > 150) }
+        for (i in listOf(Inst.MARIMBA, Inst.GLASS, Inst.KNOCK)) assertTrue("$i", all.any { it.inst == i })
+    }
+
+    @Test fun `piles, ways out coming right and the loop being found each sound when on`() {
+        val heard = HashSet<Role>()
+        val notes = ArrayList<Note>()
+        // two inputs joined into a pile of two, which a 2-way splitter deals apart
+        val dealt = ".. IB ..\nIR CB3 ..\n.. ST5 .."
+        for ((code, name) in listOf(seventeenth to "Seventeenth", ninths to "Ninths", dealt to "Two streams")) {
+            val run = Run(code, levelNamed(name))
+            run.score.recipe = Recipe(buildUp = false, parts = Recipe.PARTS + listOf(Role.GROW, Role.SCATTER, Role.CARRY, Role.RIGHT, Role.FOUND)
+                .associateWith { Recipe.PARTS.getValue(it).copy(on = true) })
+            notes += (1..400).flatMap { t -> run.tick(t > 200).also { heard += run.score.flashes.map { it.role } } }
+        }
+        for (r in listOf(Role.GROW, Role.SCATTER, Role.CARRY)) assertTrue("$r in $heard", r in heard)
+        assertTrue("a way out comes right", notes.any { it.inst == Inst.COWBELL })
+        assertTrue("the loop is found", notes.any { it.inst == Inst.DRUM })
+    }
+
+    @Test fun `every instrument renders a finite sound`() {
+        val synth = Synth(48000)
+        for (i in Inst.entries) synth.play(listOf(Note(i, 220f, 0.5f, 0f, 0.5f)), Mix(master = 0.5f))
+        val buf = FloatArray(48000 * 2)
+        synth.render(buf, 48000)
+        assertTrue(buf.all { it.isFinite() } && buf.any { abs(it) > 0.01f })
+    }
+
     @Test(timeout = 10_000) fun `a build with more ways out than chords still plays`() {
         val r = Run("IB .. .. .. .. .. .. ..\nTB TB TB TB TB TB TB TB", levelNamed("Ninths"))
         assertTrue(r.graph.exits.size > Recipe.FUNC.size)
