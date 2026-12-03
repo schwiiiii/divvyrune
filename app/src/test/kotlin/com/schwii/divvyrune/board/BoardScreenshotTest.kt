@@ -10,6 +10,8 @@ import com.schwii.divvyrune.engine.Level
 import com.schwii.divvyrune.engine.Tile
 import com.schwii.divvyrune.engine.decodeGrid
 import com.schwii.divvyrune.engine.tilesOf
+import com.schwii.divvyrune.sound.Role
+import com.schwii.divvyrune.sound.Visual
 import org.junit.Assert.assertTrue
 import java.io.File
 import org.junit.Test
@@ -119,6 +121,37 @@ class BoardScreenshotTest {
         bound.stepOnce()
         repeat(12) { bound.advance(BoardState.STEP_MS / 12); r.draw(Canvas(trailed), w, h) }
         File("src/test/screenshots/board-trails.png").outputStream().use { trailed.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test fun bursts() {
+        // Ninths playing, each sound showing a different burst: inputs glow, splitters spark, convergers splatter,
+        // ways out shatter into glass with a shockwave; frame by frame, as the bursts fly
+        val code = ".. BT .. .. .. ..\n.. RT BL .. .. ..\n.. BR CT6 BR LR LR\n.. RT SB7 SL7 LB ..\nRL BL BT CB6 TL ..\n.. RT X TL .. ..\n.. .. IT .. .. .."
+        val level = com.schwii.divvyrune.engine.levelNamed("Ninths")
+        val base = com.schwii.divvyrune.sound.Recipe.PARTS
+        val recipe = com.schwii.divvyrune.sound.Recipe(buildUp = false, parts = base +
+            (Role.APPEAR to base.getValue(Role.APPEAR).copy(shows = listOf(Visual.GLOW))) +
+            (Role.SPLIT to base.getValue(Role.SPLIT).copy(shows = listOf(Visual.SPARKS))) +
+            (Role.JOIN to base.getValue(Role.JOIN).copy(shows = listOf(Visual.SPLATTER))) +
+            (Role.VANISH to base.getValue(Role.VANISH).copy(shows = listOf(Visual.SHARDS, Visual.RING))))
+        for ((name, colour) in listOf("board-bursts" to com.schwii.divvyrune.sound.FlashColour.SOUND, "board-bursts-white" to com.schwii.divvyrune.sound.FlashColour.WHITE)) {
+            val s = BoardState(level, decodeGrid(code).tiles!!, density).apply { this.recipe = recipe.copy(flashColour = colour) }
+            val score = com.schwii.divvyrune.sound.Score(kotlin.random.Random(1)).also { it.recipe = s.recipe }
+            s.onLiveTick = {
+                score.tick(s.sim, s.graph, s.level, s.cycles.cycle, 5, 17, { true }, false, 1f / s.ticksPerSecond)
+                s.flash(score.flashes)
+            }
+            s.fit(w.toFloat(), h.toFloat())
+            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val best = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val r = BoardRenderer(s)
+            var most = 0
+            // the busiest frame of a few seconds' play
+            repeat(400) { s.advance(16f); r.draw(Canvas(bmp), w, h); if (it > 100 && r.effects.count > most) { most = r.effects.count; Canvas(best).drawBitmap(bmp, 0f, 0f, null) } }
+            assertTrue(s.bursts.size < 40)
+            assertTrue("bursts fly: $most", most >= 4)
+            File("src/test/screenshots/$name.png").outputStream().use { best.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
     }
 
     @Test fun checkKeepsOneCellATick() {

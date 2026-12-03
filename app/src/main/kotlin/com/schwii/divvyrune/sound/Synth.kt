@@ -26,8 +26,6 @@ class Synth(val rate: Int) {
     /** Saturation and bit crush on the way out, 0 to 1 (the sound lab tunes them). */
     @Volatile var drive = 0f
     @Volatile var crush = 0f
-    /** Cuts what a phone's speaker can't play (under ~200 Hz), to hear on headphones what a phone plays. */
-    @Volatile var phone = false
     /** The compressor's threshold and the gain after it, the low cut (Hz), the echo repeats' darkening (Hz), the flange's feedback. */
     @Volatile var threshold = 0.1f
     @Volatile var makeup = 2.2f
@@ -42,16 +40,23 @@ class Synth(val rate: Int) {
         flangeFeedback = r.flangeFeedback.coerceIn(0f, 0.95f)
         room.size = r.roomSize.coerceIn(0f, 0.98f); room.damp = r.roomDamp.coerceIn(0f, 1f)
     }
-    private val phL = arrayOf(Biquad().apply { highpass(200f, 0.7f, rate) }, Biquad().apply { highpass(200f, 0.7f, rate) })
-    private val phR = arrayOf(Biquad().apply { highpass(200f, 0.7f, rate) }, Biquad().apply { highpass(200f, 0.7f, rate) })
 
     private val voices = ArrayList<Voice>()
     private val pending = ArrayList<Pending>()
 
-    /** Starts [notes] as soon as the next block renders (plus each one's own delay), heading the effects for [mix]. */
+    /** How long after it renders a sound is heard (s): the output's buffer, the mixer and Bluetooth, as measured. */
+    @Volatile var outputDelay = 0f
+    /** Seconds added to (or taken from) [outputDelay], for an output that reports it wrong. */
+    @Volatile var extraDelay = 0f
+
+    /**
+     * Starts [notes] after each one's own delay, heading the effects for [mix]. Each starts that much earlier than
+     * its delay as the output lags, so it's heard on time; a note due sooner than that starts at once.
+     */
     fun play(notes: List<Note>, mix: Mix) {
         val now = rendered
-        for (n in notes) queue.add(Pending(n, now + (n.delay * rate).toLong()))
+        val lead = max(0f, outputDelay + extraDelay)
+        for (n in notes) queue.add(Pending(n, max(now, now + ((n.delay - lead) * rate).toLong())))
         target = mix
     }
 
@@ -157,7 +162,6 @@ class Synth(val rate: Int) {
             l *= g * gainOut; r *= g * gainOut
             if (drive > 0f) { val k = 1 + 9 * drive; val t = tanh(k); l = tanh(k * l) / t; r = tanh(k * r) / t }
             if (crush > 0f) { val q = 2f / 2f.pow(16 - 13 * crush); l = kotlin.math.round(l / q) * q; r = kotlin.math.round(r / q) * q }
-            if (phone) { l = phL[1].process(phL[0].process(l)); r = phR[1].process(phR[0].process(r)) }
             hpL += hpA * (l - hpL); hpR += hpA * (r - hpR)
             out[(off + i) * 2] = tanh(l - hpL)
             out[(off + i) * 2 + 1] = tanh(r - hpR)

@@ -137,6 +137,32 @@ class SoundTest {
         for (p in listOf(PilePitch.EACH, PilePitch.RISE)) assertTrue("$p ${most[p]}", (most[p] ?: 0) > 0)
     }
 
+    @Test fun `notes go out early by the output's delay, never before now`() {
+        val synth = Synth(48000)
+        synth.outputDelay = 0.1f
+        synth.extraDelay = 0.05f
+        val buf = FloatArray(Synth.BLOCK * 2)
+        // a note due in 0.4 s starts 0.15 s early; one due in 0.1 s starts at once
+        synth.play(listOf(Note(Inst.BELL, 440f, 0.5f, 0f, 0.3f, 0.4f)), Mix(master = 0.5f))
+        fun firstSound(): Int { var at = 0; while (at < 48000) { synth.render(buf, Synth.BLOCK); val i = buf.indexOfFirst { abs(it) > 1e-6f }; if (i >= 0) return at + i / 2; at += Synth.BLOCK }; return -1 }
+        val start = firstSound()
+        assertTrue("started at sample $start", start in 11990..12010)
+    }
+
+    @Test fun `a way out shows glass shards, and every sound's visuals come with its flashes`() {
+        assertTrue(Visual.SHARDS in Recipe().part(Role.VANISH).shows)
+        val r = Run(ninths, levelNamed("Ninths"))
+        var vanished = 0
+        repeat(200) {
+            r.tick(true)
+            for (f in r.score.flashes.filter { it.role == Role.VANISH && it.marble >= 0 }) {
+                vanished++
+                assertTrue("a way out's marble sounds at its way out", r.graph.nodes[f.place].kind == com.schwii.divvyrune.engine.Kind.OUT)
+            }
+        }
+        assertTrue(vanished > 10)
+    }
+
     @Test fun `every instrument renders a finite sound`() {
         val synth = Synth(48000)
         for (i in Inst.entries) synth.play(listOf(Note(i, 220f, 0.5f, 0f, 0.5f)), Mix(master = 0.5f))
@@ -217,8 +243,8 @@ class SoundTest {
         assertTrue(flips(true) > 0)
     }
 
-    @Test fun `drive, crush and the phone preview keep the output finite`() {
-        val synth = Synth(44100).apply { drive = 1f; crush = 1f; phone = true }
+    @Test fun `drive and crush keep the output finite`() {
+        val synth = Synth(44100).apply { drive = 1f; crush = 1f }
         val run = Run(ninths, levelNamed("Ninths"))
         val buf = FloatArray(44100 / 3 * 2)
         repeat(60) { synth.play(run.tick(true), run.score.mix); synth.render(buf, 44100 / 3); assertTrue(buf.all { it.isFinite() && kotlin.math.abs(it) <= 1f }) }

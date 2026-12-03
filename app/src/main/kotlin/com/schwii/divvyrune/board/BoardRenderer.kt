@@ -207,9 +207,10 @@ class BoardRenderer(
         for ((i, p) in s.piecePulses) {
             val age = now - p.at
             if (age < 0f || age > PULSE_MS || i >= nodes.size) continue
+            if (com.schwii.divvyrune.sound.Visual.PULSE !in s.recipe.part(p.role).shows) continue
             val t = age / PULSE_MS
             val loud = min(1f, p.gain * 4f)
-            run { painter.pulse(c, lay.x(i), lay.y(i), lay.size(i) * (0.28f + 0.18f * loud + 0.14f * t), pulseColor(p.role), (1 - t) * min(0.55f, 0.2f + p.gain * 2f)) }
+            run { painter.pulse(c, lay.x(i), lay.y(i), lay.size(i) * (0.28f + 0.18f * loud + 0.14f * t), flashColor(p.role, -1f), (1 - t) * min(0.55f, 0.2f + p.gain * 2f)) }
         }
         // the way each splitter sends: its branches but one dimmed. While a pile is still rolling out it holds on the
         // branch its last marble took, then moves once, to where the next marble goes: once a pile, not marble by marble.
@@ -350,12 +351,53 @@ class BoardRenderer(
             val warm = if (rc.pileBall && rc.pileTint) (log2(n.toFloat()) / 4f).coerceIn(0f, 1f) else 0f
             run {
                 painter.marble(c, p[0], p[1], ks[0].sz, ks[0].fade, grow, warm, hue)
-                val heard = ks.maxByOrNull { s.marblePulses[it.id]?.at ?: -1f }!!
-                marbleFlash(c, heard.id, p[0], p[1], ks[0].sz * grow, now)
+                val heard = ks.maxByOrNull { s.marblePulses[it.id]?.at?.takeIf { a -> a <= now } ?: -1f }!!
+                marbleFlash(c, heard.id, p[0], p[1], ks[0].sz * grow, now, hue)
             }
         }
+        // bursts whose sound has come: each starts where its marble is now, flying the way it was going
+        if (sim !== fxSim) { effects.clear(); s.bursts.clear(); fxSim = sim }
+        if (s.bursts.isNotEmpty()) {
+            val at = HashMap<Int, Triple<FloatArray, Float, List<Spot>>>()
+            for ((ks, p, hue) in drawn) for (sp in ks) at[sp.id] = Triple(p, hue, ks)
+            val due = s.bursts.filter { it.at <= now }
+            s.bursts.removeAll(due)
+            if (!reduceMotion && !s.checking) for (b in due) {
+                val seen = if (b.marble >= 0) at[b.marble] else null
+                val bx: Float; val by: Float
+                if (seen != null) { bx = (seen.first[0] - s.ox) / s.z; by = (seen.first[1] - s.oy) / s.z }
+                else if (b.place in nodes.indices) { bx = (lay.x(b.place) - s.ox) / s.z; by = (lay.y(b.place) - s.oy) / s.z }
+                else continue
+                // the marble's velocity (cells a second), from where it was drawn last frame
+                val last = if (b.marble >= 0) fxLast[b.marble] else null
+                val dt = (now - fxLastAt) / 1000f
+                val vx = if (last != null && dt > 0f && dt < 0.25f) (bx - last[0]) / dt else 0f
+                val vy = if (last != null && dt > 0f && dt < 0.25f) (by - last[1]) / dt else 0f
+                val hue = seen?.second ?: -1f
+                val size = if (rc.burstBy == com.schwii.divvyrune.sound.Attr.FIXED || seen == null) rc.burstBig
+                    else rc.burstSmall + (rc.burstBig - rc.burstSmall) * mean(seen.third, rc.burstBy)
+                for (v in s.recipe.part(b.role).shows) if (v in BURSTS)
+                    effects.start(v, b.at, bx, by, vx, vy, flashColor(b.role, hue), size, b.gain, b.marble * 7919 + v.ordinal * 131 + b.at.toInt())
+            }
+        }
+        fxLast.clear(); fxLastAt = now
+        for ((ks, p, _) in drawn) for (sp in ks) fxLast[sp.id] = floatArrayOf((p[0] - s.ox) / s.z, (p[1] - s.oy) / s.z)
+        if (effects.active) effects.draw(c, now, s.ox, s.oy, s.z, painter.unit, shadow = painter !is com.schwii.divvyrune.wood.WirePainter)
         if (rippling) drawWarped(out, frame!!, w, h)
         editor?.let { drawOverlays(out, it) }
+    }
+
+    /** The bursts flying, for the run [fxSim], and where each marble was drawn last frame (board cells). */
+    val effects = Effects()
+    private var fxSim: com.schwii.divvyrune.engine.Sim? = null
+    private val fxLast = HashMap<Int, FloatArray>()
+    private var fxLastAt = 0f
+
+    /** The colour of what a sound shows, by the lab's choice: its sound's own, its marble's ([hue]), or white. */
+    private fun flashColor(role: com.schwii.divvyrune.sound.Role, hue: Float): Int = when (state.recipe.flashColour) {
+        com.schwii.divvyrune.sound.FlashColour.SOUND -> pulseColor(role)
+        com.schwii.divvyrune.sound.FlashColour.MARBLE -> painter.marbleColor(hue)
+        com.schwii.divvyrune.sound.FlashColour.WHITE -> android.graphics.Color.WHITE
     }
 
     /** Each marble's trail: the points (in board cells) it has been drawn at lately, for the run [trailSim]. */
@@ -418,11 +460,12 @@ class BoardRenderer(
     }
 
     /** The marble that just made a sound sends out a ring in its sound's colour, like a drop landing in water. */
-    private fun marbleFlash(c: Canvas, id: Int, x: Float, y: Float, z: Float, now: Float) {
+    private fun marbleFlash(c: Canvas, id: Int, x: Float, y: Float, z: Float, now: Float, hue: Float) {
         val p = state.marblePulses[id] ?: return
         val age = now - p.at
         if (age < 0f || age > MARBLE_PULSE_MS) return
-        painter.ripple(c, x, y, z, age / MARBLE_PULSE_MS, pulseColor(p.role), min(1f, 0.45f + p.gain * 3f))
+        if (com.schwii.divvyrune.sound.Visual.RIPPLE !in state.recipe.part(p.role).shows) return
+        painter.ripple(c, x, y, z, age / MARBLE_PULSE_MS, flashColor(p.role, hue), min(1f, 0.45f + p.gain * 3f))
     }
 
     /** Selection, the belt being drawn, the selection box, lifted pieces and a tray chip's landing spot. */

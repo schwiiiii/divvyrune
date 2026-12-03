@@ -83,6 +83,10 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
     /** Recent sounds by the piece (node) that made them, and by the marble (item id). */
     val piecePulses = HashMap<Int, Pulse>()
     val marblePulses = HashMap<Int, Pulse>()
+    /** A burst due to start at [at] (on [clockMs]) for [role]: from marble [marble] (-1: none), or else piece [place]. */
+    class Burst(val at: Float, val role: com.schwii.divvyrune.sound.Role, val gain: Float, val marble: Int, val place: Int)
+    /** Bursts heard but not yet drawn: the renderer starts each where its marble is when its time comes. */
+    val bursts = ArrayList<Burst>()
     /** Milliseconds of animation so far, for the flashes. */
     var clockMs = 0f; private set
 
@@ -92,7 +96,9 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
             val p = Pulse(clockMs + f.delay * 1000f, f.role, f.gain)   // as it's heard: when the marble crosses
             if (f.node >= 0) piecePulses[f.node] = p
             if (f.marble >= 0) marblePulses[f.marble] = p
+            if ((f.marble >= 0 || f.lone) && recipe.part(f.role).shows.any { it in BURSTS }) bursts += Burst(p.at, f.role, f.gain, f.marble, f.place)
         }
+        if (bursts.size > 256) bursts.removeAll { clockMs - it.at > 1000f }
         if (marblePulses.size > 64) marblePulses.values.removeAll { clockMs - it.at > 1000f }
         if (piecePulses.size > 64) piecePulses.values.removeAll { clockMs - it.at > 1000f }
     }
@@ -180,7 +186,7 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
         acc = 0f
         outNode = assignOutputs(graph, level, sol)
         hist = List(level.out.size) { ArrayDeque() }
-        piecePulses.clear(); marblePulses.clear()
+        piecePulses.clear(); marblePulses.clear(); bursts.clear()
         stepMs = STEP_MS
     }
 
@@ -376,3 +382,7 @@ fun sideBetween(g: com.schwii.divvyrune.engine.Graph, i: Int, j: Int): Int {
         else -> dirTo(a.cell, b.cell)
     }
 }
+
+/** The visuals drawn as bursts: they fly from where the marble was when its sound played. */
+val BURSTS = setOf(com.schwii.divvyrune.sound.Visual.GLOW, com.schwii.divvyrune.sound.Visual.RING, com.schwii.divvyrune.sound.Visual.SHARDS,
+    com.schwii.divvyrune.sound.Visual.SPLATTER, com.schwii.divvyrune.sound.Visual.SPARKS)
