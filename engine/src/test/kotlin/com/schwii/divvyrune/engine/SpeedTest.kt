@@ -1,0 +1,75 @@
+package com.schwii.divvyrune.engine
+
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+class SpeedTest {
+    private val ninths = ".. BT .. .. .. ..\n.. RT BL .. .. ..\n.. BR CT6 BR LR LR\n.. RT SB7 SL7 LB ..\nRL BL BT CB6 TL ..\n.. RT X TL .. ..\n.. .. IT .. .. .."
+    private val seventeenth = ".. .. .. .. .. .. IB ..\n.. BR LR LR LR LB TB ..\n.. BT RB RL BL TB TB ..\n.. CT3 CL3 BL BT TB TB ..\nBR CT5 SB5 SL7 LT CR5 X LB\nRT RL SR7 CL5 RB SR7 TL TB\n.. RB ST6 RT X TL .. TB\n.. TB TR LR CR6 LR LR CR6\n.. TB .. .. .. .. .. .."
+
+    /** Runs [code] for [level] with [rule] until its loop shows, then one loop more, and checks each way out's rate is exact. */
+    private fun exactOverLoop(code: String, level: Level, rule: SpeedRule, check: (Sim) -> Unit = {}) {
+        val g = buildGraph(decodeGrid(code).tiles!!, level)
+        val sol = solve(g, level)
+        assertTrue(sol.ok, sol.why)
+        val s = Sim(g, level, rule)
+        val f = CycleFinder(s)
+        f.observe()
+        while (f.cycle == null && s.tick < MAX_CYCLE_TICKS) { s.step(); f.observe(); check(s) }
+        val c = f.cycle
+        assertTrue(c != null, "${level.name} with $rule finds its loop")
+        c!!
+        val before = s.snap()
+        repeat(c.length) { s.step(); check(s) }
+        for (e in g.exits) {
+            val got = Q.of((s.n[e].sunk - before.sunk[e]).toLong(), c.length.toLong())
+            assertEquals(sol.flow[e], got, "${level.name} $rule way out $e")
+        }
+    }
+
+    @Test fun `rates stay exact at any speed`() {
+        for (rule in listOf(SpeedRule(-1, 0), SpeedRule(1, 0), SpeedRule(0, -1), SpeedRule(0, 1), SpeedRule(-1, 1), SpeedRule(1, -1, 4, 4))) {
+            exactOverLoop(ninths, levelNamed("Ninths"), rule)
+            exactOverLoop(seventeenth, levelNamed("Seventeenth"), rule)
+        }
+    }
+
+    @Test fun `speeds follow the pieces' ratios, multiply along the path and stay within the limits`() {
+        val seen = HashSet<Q>()
+        exactOverLoop(seventeenth, levelNamed("Seventeenth"), SpeedRule(-1, 1, 6, 3)) { s ->
+            for (n in s.n) for (it in n.items) {
+                seen += it.speed
+                assertTrue(it.speed >= Q.of(1, 6) && it.speed <= Q.of(3), "${it.speed}")
+            }
+        }
+        // its first splitter is 3-way (⅓), the next 2-way (⅙ by then); convergers double; every speed is a product of them
+        assertTrue(Q.of(1, 3) in seen && Q.of(1, 6) in seen && seen.any { it > Q.ONE }, seen.toString())
+        fun smooth(x: java.math.BigInteger): Boolean { var m = x; for (p in listOf(2L, 3L)) while (m.mod(java.math.BigInteger.valueOf(p)).signum() == 0) m /= java.math.BigInteger.valueOf(p); return m == java.math.BigInteger.ONE }
+        assertTrue(seen.all { smooth(it.n) && smooth(it.d) }, seen.toString())
+    }
+
+    @Test fun `slow marbles take several ticks over a cell, fast ones cross several in a tick`() {
+        val level = levelNamed("Ninths")
+        val g = buildGraph(decodeGrid(ninths).tiles!!, level)
+        val slow = Sim(g, level, SpeedRule(-1, 0))
+        var midway = false
+        repeat(200) { slow.step(); if (slow.n.any { n -> n.items.any { !it.f.isZero } }) midway = true }
+        assertTrue(midway, "a slow marble ends a tick between cells")
+        val fast = Sim(g, level, SpeedRule(0, 1))
+        var twice = false
+        repeat(200) { fast.step(); if (fast.hops.groupBy { it.id }.values.any { it.size > 1 } || fast.hops.any { it.at > 0f }) twice = true }
+        assertTrue(twice, "a fast marble sets off again within a tick")
+    }
+
+    @Test fun `with every speed the same, the sim plays as before`() {
+        val level = levelNamed("Ninths")
+        val g = buildGraph(decodeGrid(ninths).tiles!!, level)
+        val a = Sim(g, level)
+        val b = Sim(g, level, SpeedRule(0, 0))
+        repeat(300) {
+            a.step(); b.step()
+            assertEquals(a.stateKey(), b.stateKey())
+        }
+    }
+}

@@ -87,23 +87,39 @@ class BoardScreenshotTest {
 
     @Test fun pileExperiments() {
         // the sound lab's experiments on Seventeenth's loops: piles strung out (the game's way), piles as one warm
-        // ball, and marbles paced (behind after splitters, ahead after convergers) mid-tick
+        // drop, and marbles at their own speeds (slower after splitters, faster after convergers) mid-tick
         val code = ".. .. .. .. .. .. IB ..\n.. BR LR LR LR LB TB ..\n.. BT RB RL BL TB TB ..\n.. CT3 CL3 BL BT TB TB ..\nBR CT5 SB5 SL7 LT CR5 X LB\nRT RL SR7 CL5 RB SR7 TL TB\n.. RB ST6 RT X TL .. TB\n.. TB TR LR CR6 LR LR CR6\n.. TB .. .. .. .. .. .."
         val level = com.schwii.divvyrune.engine.levelNamed("Seventeenth")
         fun state(r: com.schwii.divvyrune.sound.Recipe) = BoardState(level, decodeGrid(code).tiles!!, density).apply { z = 60 * density; recipe = r }
         render(state(com.schwii.divvyrune.sound.Recipe()), 300, "board-piles-strung")
         render(state(com.schwii.divvyrune.sound.Recipe(pileBall = true, pileTint = true)), 300, "board-piles-ball")
-        val drops = state(com.schwii.divvyrune.sound.Recipe(drops = true, pileBall = true))
-        drops.fit(w.toFloat(), h.toFloat())
-        repeat(1500) { drops.advance(1000f / 60) }
-        drops.playing = false
-        render(drops, 0, "board-piles-drops")
-        val paced = state(com.schwii.divvyrune.sound.Recipe(paceSplit = 1f, paceJoin = 1f))
-        paced.fit(w.toFloat(), h.toFloat())
-        repeat(1500) { paced.advance(1000f / 60) }   // played, so the lags ease in
-        paced.playing = false
+        val speeds = com.schwii.divvyrune.sound.Recipe(speedSplit = com.schwii.divvyrune.sound.Speed.SLOW, speedJoin = com.schwii.divvyrune.sound.Speed.FAST)
+        val sped = state(speeds)
+        assertTrue(sped.speeding)
+        sped.fit(w.toFloat(), h.toFloat())
+        repeat(300) { sped.step() }
+        sped.playing = false
+        repeat(3) { sped.advance(0f) }
+        // halfway through the next tick
+        sped.stepOnce(); sped.advance(BoardState.STEP_MS / 2)
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        BoardRenderer(paced, reduceMotion = true).draw(Canvas(bmp), w, h)
-        File("src/test/screenshots/board-piles-paced.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        BoardRenderer(sped, reduceMotion = true).draw(Canvas(bmp), w, h)
+        File("src/test/screenshots/board-speeds.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        render(state(speeds.copy(pileBall = true, pileTint = true)), 300, "board-speeds-drops")
+    }
+
+    @Test fun checkKeepsOneCellATick() {
+        // with marble speeds on, Check still runs the puzzle's own rule, and live play goes back to the speeds after
+        val code = ".. BT .. .. .. ..\n.. RT BL .. .. ..\n.. BR CT6 BR LR LR\n.. RT SB7 SL7 LB ..\nRL BL BT CB6 TL ..\n.. RT X TL .. ..\n.. .. IT .. .. .."
+        val s = BoardState(com.schwii.divvyrune.engine.levelNamed("Ninths"), decodeGrid(code).tiles!!, density)
+        s.recipe = com.schwii.divvyrune.sound.Recipe(speedSplit = com.schwii.divvyrune.sound.Speed.SLOW)
+        assertTrue(s.speeding)
+        var verdictSim: com.schwii.divvyrune.engine.Sim? = null
+        s.onCheckDone = { _, _ -> verdictSim = s.sim }
+        s.startCheck()
+        assertTrue(!s.speeding)
+        s.finishCheck()
+        assertTrue(verdictSim?.speeds == null)
+        assertTrue(s.speeding)
     }
 }

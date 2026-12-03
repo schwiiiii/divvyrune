@@ -12,6 +12,38 @@ class Item(val id: Int, var pf: Int, var mt: Int) {
     var curIn = NONE
     var prevIn = NONE
     var at = NONE
+    /**
+     * With a [SpeedRule]: how many cells a tick it moves, how far it is from the centre of its cell toward the centre
+     * of [next] (0 to 1; the next node, -1 at a dead end), the node it came from, and this tick's path for drawing.
+     */
+    var speed: Q = Q.ONE
+    var f: Q = Q.ZERO
+    var next = -1
+    var prev = -1
+    internal var since: Q = Q.ZERO
+    val track = ArrayList<Seg>()
+}
+
+/**
+ * Part of a marble's path this tick: from time [t] (0 to 1 through the tick) it heads from [node] (having come from
+ * [prev], -1 for none) toward [next] (-1: it rests; [Kind.OUT]: it leaves), [f] of the way there, at [speed] cells a
+ * tick. A marble that left the build ends with a part whose [next] is -2.
+ */
+class Seg(val t: Float, val prev: Int, val node: Int, val next: Int, val f: Float, val speed: Float) {
+    /** How far along at time [at]. */
+    fun along(at: Float) = (f + speed * (at - t)).coerceIn(0f, 1f)
+}
+
+/**
+ * A sound lab experiment: marbles change speed leaving splitters and convergers by the piece's ratio. [split] and
+ * [join] are -1 (slower: × 1/exits, × 1/inputs), 1 (faster: × exits, × inputs) or 0 (no change); speeds multiply
+ * along the path, held between 1/[slowest] and [fastest] cells a tick. A marble moves [Item.speed] cells a tick, so
+ * it may cross several cells in one tick or take several ticks over one.
+ */
+data class SpeedRule(val split: Int, val join: Int, val slowest: Int = 8, val fastest: Int = 8) {
+    val on get() = split != 0 || join != 0
+    internal val min = Q.of(1, slowest.toLong().coerceAtLeast(1))
+    internal val max = Q.of(fastest.toLong().coerceAtLeast(1))
 }
 
 /** A node in the sim: the marbles in it, first arrived first, and a splitter's or converger's turn. */
@@ -25,11 +57,11 @@ class SimNode(val kind: Kind, val id: Int, val succ: List<Int>, val pred: List<I
     var most = 0
 }
 
-/** Marble [id] moved from node [from] to node [to] this tick. */
-class Hop(val id: Int, val from: Int, val to: Int)
+/** Marble [id] moved from node [from] to node [to] this tick, setting off [at] of the way through it (with a [SpeedRule]). */
+class Hop(val id: Int, val from: Int, val to: Int, val at: Float = 0f)
 
 /** A marble leaving the build this tick, for the fade-out animation. */
-class Ghost(val id: Int, val from: Int, val to: Int, val item: Item?)
+class Ghost(val id: Int, val from: Int, val to: Int, val item: Item?, val at: Float = 0f)
 
 /** Counters a measuring window is taken from: [emittedBy] per input, [sunk] per node. */
 class Snapshot(val tick: Int, val emitted: Int, val sunk: IntArray, val emittedBy: IntArray = IntArray(0))
@@ -41,10 +73,10 @@ class Snapshot(val tick: Int, val emitted: Int, val sunk: IntArray, val emittedB
  * layout sets only the rhythm, where marbles meet and when they leave. Nodes run in board order, so results never
  * depend on placement order.
  */
-class Sim(g: Graph, val rates: List<Frac>) {
+class Sim(g: Graph, val rates: List<Frac>, val speeds: SpeedRule? = null) {
     /** A single input sending one marble every [t] ticks. */
     constructor(g: Graph, t: Int) : this(g, listOf(Frac(1, t)))
-    constructor(g: Graph, level: Level) : this(g, level.inputs)
+    constructor(g: Graph, level: Level, speeds: SpeedRule? = null) : this(g, level.inputs, speeds)
 
     val n = g.nodes.map { SimNode(it.kind, if (it.kind == Kind.SRC) it.inputId else it.id, it.succ, it.pred) }
     /** The input nodes, in input order; [src] is the first, or -1. */
@@ -68,7 +100,12 @@ class Sim(g: Graph, val rates: List<Frac>) {
         return (tk.toLong() * r.n) / r.d > ((tk - 1).toLong() * r.n) / r.d
     }
 
+    /** With a [SpeedRule]: marbles that reached a way out this tick (their paths, for drawing). */
+    val gone = ArrayList<Item>()
+
     fun step() {
+        val r = speeds
+        if (r != null && r.on) { speedStep(r); return }
         val tk = ++tick
         hops.clear()
         val gh = ArrayList<Ghost>()
@@ -101,6 +138,69 @@ class Sim(g: Graph, val rates: List<Frac>) {
         for (s in n) { if (s.items.size > s.most) s.most = s.items.size; if (s.items.size > deepest) deepest = s.items.size }
     }
 
+    /**
+     * One tick with marbles at their own speeds. Every marble moves on through the tick; each reaching a cell's centre
+     * at the same moment is taken in board order of where it came from. A marble picks its way on as it reaches a
+     * centre (a splitter deals in turns, in the order they arrive) and takes its new speed there.
+     */
+    private fun speedStep(r: SpeedRule) {
+        val tk = ++tick
+        hops.clear(); gone.clear()
+        val gh = ArrayList<Ghost>()
+        fun setOff(it: Item, from: Int, t: Q) {
+            val to = it.next
+            if (n[to].kind == Kind.OUT) gh += Ghost(it.id, from, to, it, t.toDouble().toFloat())
+            else hops += Hop(it.id, from, to, t.toDouble().toFloat())
+        }
+        for (si in srcs) {
+            val sn = n[si]
+            val k = sn.id
+            if (!due(k, tk) || sn.succ.isEmpty()) continue
+            emitted++; emittedBy[k]++
+            sn.items += Item(nextId++, si, tk).also { it.next = sn.succ[0] }
+        }
+        class Ev(val t: Q, val from: Int, val seq: Int, val item: Item)
+        val queue = java.util.PriorityQueue(compareBy<Ev>({ it.t }, { it.from }, { it.seq }))
+        var seq = 0
+        n.forEachIndexed { i, s ->
+            for (it in s.items) {
+                it.since = Q.ZERO
+                it.track.clear(); it.track += Seg(0f, it.prev, i, it.next, it.f.toDouble().toFloat(), it.speed.toDouble().toFloat())
+                if (it.next < 0) continue
+                if (it.f.isZero) setOff(it, i, Q.ZERO)
+                queue += Ev((Q.ONE - it.f) / it.speed, i, seq++, it)
+            }
+        }
+        while (queue.isNotEmpty() && queue.peek().t <= Q.ONE) {
+            val e = queue.poll()
+            val it = e.item
+            val a = e.from
+            val b = it.next
+            n[a].items.remove(it)
+            val m = n[b]
+            m.pass++
+            it.mt = tk
+            val tf = e.t.toDouble().toFloat()
+            if (m.kind == Kind.OUT) { m.sunk++; gone += it; it.track += Seg(tf, a, b, -2, 0f, 0f); continue }
+            it.prev = a; it.pf = a; it.f = Q.ZERO; it.since = e.t
+            m.items += it
+            if (m.succ.isEmpty()) it.next = -1 else {
+                it.next = if (m.kind == Kind.SPLIT) m.succ[m.rr++ % m.succ.size] else m.succ[0]
+                val ways = when (m.kind) { Kind.SPLIT -> m.succ.size; Kind.MERGE -> m.pred.size; else -> 1 }
+                val dir = when (m.kind) { Kind.SPLIT -> r.split; Kind.MERGE -> r.join; else -> 0 }
+                if (ways > 1 && dir != 0) {
+                    val v = if (dir > 0) it.speed * Q.of(ways.toLong()) else it.speed / Q.of(ways.toLong())
+                    it.speed = if (v < r.min) r.min else if (v > r.max) r.max else v
+                }
+            }
+            it.track += Seg(tf, a, b, it.next, 0f, it.speed.toDouble().toFloat())
+            if (it.next >= 0 && e.t < Q.ONE) { setOff(it, b, e.t); queue += Ev(e.t + Q.ONE / it.speed, b, seq++, it) }
+        }
+        for (s in n) for (it in s.items) if (it.next >= 0) it.f = it.f + it.speed * (Q.ONE - it.since)
+        ghosts = gh
+        for (s in n) { if (s.items.size > s.most) s.most = s.items.size; if (s.items.size > deepest) deepest = s.items.size }
+    }
+
     /** The inputs' schedules repeat together every this many ticks. */
     private val schedule: Long = rates.fold(1L) { a, r -> lcm(a, r.d.toLong()) }
 
@@ -114,6 +214,7 @@ class Sim(g: Graph, val rates: List<Frac>) {
         mix(tick % schedule)
         n.forEach { s ->
             mix(s.items.size.toLong())
+            if (speeds?.on == true) for (it in s.items) { mix(it.speed.hashCode().toLong()); mix(it.f.hashCode().toLong()); mix(it.next.toLong()) }
             if (s.kind == Kind.SPLIT && s.succ.isNotEmpty()) mix((s.rr % s.succ.size).toLong())
         }
         return h
