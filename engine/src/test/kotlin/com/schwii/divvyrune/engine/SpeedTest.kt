@@ -94,4 +94,34 @@ class SpeedTest {
             assertTrue(checked > 20, "$name $rule checked $checked")
         }
     }
+
+    @Test fun `a marble crosses into its next cell halfway between the two centres, once a move`() {
+        // one cell a tick: every move crosses at half a tick
+        val g0 = buildGraph(decodeGrid(ninths).tiles!!, levelNamed("Ninths"))
+        val s0 = Sim(g0, levelNamed("Ninths"))
+        repeat(200) {
+            s0.step()
+            assertEquals(s0.hops.size + s0.ghosts.size, s0.crossings.size)
+            assertTrue(s0.crossings.all { it.at == 0.5f })
+        }
+        // at their own speeds: where its path has it at that moment is the halfway point
+        for ((code, name) in listOf(ninths to "Ninths", seventeenth to "Seventeenth")) for (rule in listOf(SpeedRule(1, -1, 16, 16), SpeedRule(-1, 1), SpeedRule(1, 1))) {
+            val g = buildGraph(decodeGrid(code).tiles!!, levelNamed(name))
+            val s = Sim(g, levelNamed(name), rule)
+            val last = HashMap<Int, Pair<Int, Int>>()   // each marble's last crossing
+            var n = 0
+            repeat(300) {
+                s.step()
+                var prev = -1f
+                for (c in s.crossings) {
+                    assertTrue(c.at in 0f..1f && c.at >= prev); prev = c.at
+                    val seg = c.item!!.track.last { it.t <= c.at + 1e-6f && it.node == c.from && it.next == c.to }
+                    assertEquals(0.5f, seg.along(c.at), 1e-4f, "$name $rule")
+                    assertTrue(last.put(c.id, c.from to c.to) != (c.from to c.to) || g.nodes[c.from].succ.isEmpty(), "crossed once")
+                    n++
+                }
+            }
+            assertTrue(n > 200, "$name $rule crossed $n")
+        }
+    }
 }

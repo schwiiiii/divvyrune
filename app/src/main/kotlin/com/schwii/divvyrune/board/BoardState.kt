@@ -89,7 +89,7 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
     /** Flashes what just sounded. */
     fun flash(sounds: List<com.schwii.divvyrune.sound.Flash>) {
         for (f in sounds) {
-            val p = Pulse(clockMs, f.role, f.gain)
+            val p = Pulse(clockMs + f.delay * 1000f, f.role, f.gain)   // as it's heard: when the marble crosses
             if (f.node >= 0) piecePulses[f.node] = p
             if (f.marble >= 0) marblePulses[f.marble] = p
         }

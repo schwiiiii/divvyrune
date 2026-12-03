@@ -145,6 +145,9 @@ class Game(
         out?.synth?.tune(recipe)
     }
 
+    /** The sound lab's open tab. Not kept. */
+    var labTab by mutableStateOf(0)
+
     /** The sound lab's pretence: every way out right (true), every one wrong (false), or as they are (null). Not kept. */
     var pretend by mutableStateOf<Boolean?>(null)
 
@@ -166,7 +169,7 @@ class Game(
     private fun tickSound() {
         val notes = score.tick(board.sim, board.graph, board.level, board.cycles.cycle, levelIndex + 1, LEVELS.size,
             { pretend ?: (board.exitTag(it).second != com.schwii.divvyrune.wood.ExitTone.BAD) }, Look.wire,
-            1f / (board.ticksPerSecond * board.speed), if (board.speed > 1f) 3 else recipe.maxVoices)
+            1f / (board.ticksPerSecond * board.speed), if (board.speed > 1f) 3 else Int.MAX_VALUE)
         val heard = soundOn && board.speed < 16f
         if (heard) board.flash(score.flashes)   // only what's heard flashes
         board.warbleTo(if (heard) score.mix.flange / recipe.flangeMax.coerceAtLeast(0.01f) else 0f, score.mix.flangeRate)   // and only a heard warble ripples
