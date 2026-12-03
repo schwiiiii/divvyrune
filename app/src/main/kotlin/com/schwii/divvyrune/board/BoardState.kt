@@ -54,9 +54,13 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
     var camVersion by mutableIntStateOf(0); private set
 
     /** Animation: ticks per second at speed 1, the speed multiplier, and how far between ticks this frame is. */
-    var playing by mutableStateOf(true)
-    /** The speed multiplier: ½ (the default, 3 ticks a second), 1, 4 or 16. */
+    var playing: Boolean
+        get() = playingState
+        set(v) { if (playingState && !v) halt(true); playingState = v }
+    private var playingState by mutableStateOf(true)
+    /** The speed multiplier: ¼, ½, 1 (the default) or 2. */
     var speed = 1f
+        set(v) { if (field != v) { field = v; halt(true) } }
     var alpha = 1f; private set
     private var acc = 0f
     /** Each flipper's current angle, easing toward the channel it points at next. */
@@ -77,6 +81,37 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
     var onCheckDone: ((Snapshot?, Snapshot) -> Unit)? = null
     /** Called after every tick of live play (not Check's), for the sound. */
     var onLiveTick: (() -> Unit)? = null
+    /**
+     * Called when the sound's notes not yet heard no longer fit: play paused or changed speed ([same] true: the sound
+     * goes on with [soundSim], now a copy of [sim]) or the run restarted (false: a new sim).
+     */
+    var onHalt: ((same: Boolean) -> Unit)? = null
+
+    /**
+     * The sound's own copy of the run, a few ticks ahead of [sim] while playing, so notes can go out as early as the
+     * output lags and still each sound at its exact moment. The board shows [sim]; flashes wait for their tick.
+     */
+    lateinit var soundSim: Sim; private set
+    lateinit var soundCycles: CycleFinder; private set
+    fun stepSound() { soundSim.step(); soundCycles.observe() }
+    private val laterFlashes = ArrayDeque<Pair<Int, List<com.schwii.divvyrune.sound.Flash>>>()
+    /** Flashes [sounds] from tick [tick] of [soundSim] once the board shows that tick. */
+    fun flashAt(tick: Int, sounds: List<com.schwii.divvyrune.sound.Flash>) { if (sounds.isNotEmpty()) laterFlashes += tick to sounds }
+    /** How long ago (s) the tick just shown was due: frames come when they come. */
+    val lateSeconds get() = if (playing) acc / 1000f else 0f
+
+    private fun halt(same: Boolean) {
+        if (!::sim.isInitialized) return
+        soundSim = sim.copy(); soundCycles = cycles.copy(soundSim)
+        laterFlashes.clear()
+        onHalt?.invoke(same)
+    }
+
+    /** After a live tick: the sound catches up, then what it heard for this tick flashes. */
+    private fun liveTick() {
+        onLiveTick?.invoke()
+        while (laterFlashes.isNotEmpty() && laterFlashes.first().first <= sim.tick) flash(laterFlashes.removeFirst().second, acc)
+    }
 
     /** A sound that just played, for the board to flash: when (on [clockMs]), what made it, and how loud. */
     class Pulse(val at: Float, val role: com.schwii.divvyrune.sound.Role, val gain: Float)
@@ -91,9 +126,9 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
     var clockMs = 0f; private set
 
     /** Flashes what just sounded. */
-    fun flash(sounds: List<com.schwii.divvyrune.sound.Flash>) {
+    fun flash(sounds: List<com.schwii.divvyrune.sound.Flash>, lateMs: Float = 0f) {
         for (f in sounds) {
-            val p = Pulse(clockMs + f.delay * 1000f, f.role, f.gain)   // as it's heard: when the marble crosses
+            val p = Pulse(clockMs - lateMs + f.delay * 1000f, f.role, f.gain)   // as it's heard: when the marble crosses
             if (f.node >= 0) piecePulses[f.node] = p
             if (f.marble >= 0) marblePulses[f.marble] = p
             if ((f.marble >= 0 || f.lone) && recipe.part(f.role).shows.any { it in BURSTS }) bursts += Burst(p.at, f.role, f.gain, f.marble, f.place)
@@ -188,6 +223,7 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
         hist = List(level.out.size) { ArrayDeque() }
         piecePulses.clear(); marblePulses.clear(); bursts.clear()
         stepMs = STEP_MS
+        halt(false)
     }
 
     fun startCheck() {
@@ -272,7 +308,7 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
         } else if (playing) {
             val tickMs = 1000f / (ticksPerSecond * speed)
             acc += dtMs.coerceAtMost(100f)
-            while (acc >= tickMs) { acc -= tickMs; step(); if (sim.tick % 8 == 0) sampleHist(); onLiveTick?.invoke() }
+            while (acc >= tickMs) { acc -= tickMs; step(); if (sim.tick % 8 == 0) sampleHist(); liveTick() }
             alpha = acc / tickMs
         } else if (stepMs < STEP_MS) {
             stepMs += dtMs.coerceAtMost(100f)
@@ -284,10 +320,11 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
     /** While paused: one tick on, animated. */
     fun stepOnce() {
         if (checking || playing) return
+        acc = 0f
         step()
         if (sim.tick % 8 == 0) sampleHist()
-        onLiveTick?.invoke()
-        acc = 0f; stepMs = 0f; alpha = 0f
+        liveTick()
+        stepMs = 0f; alpha = 0f
         frame++
     }
 

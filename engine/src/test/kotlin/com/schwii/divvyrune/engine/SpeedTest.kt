@@ -28,6 +28,21 @@ class SpeedTest {
         }
     }
 
+    @Test fun `a copy goes on exactly as its original, at any speed`() {
+        val level = levelNamed("Seventeenth")
+        val g = buildGraph(decodeGrid(seventeenth).tiles!!, level)
+        for (rule in listOf(null, SpeedRule(1, -1, 16, 16))) {
+            val s = Sim(g, level, rule)
+            repeat(37) { s.step() }
+            val c = s.copy()
+            repeat(300) {
+                s.step(); c.step()
+                assertEquals(s.stateKey(), c.stateKey())
+                assertEquals(s.crossings.map { listOf(it.id, it.from, it.to, it.at) }, c.crossings.map { listOf(it.id, it.from, it.to, it.at) })
+            }
+        }
+    }
+
     @Test fun `rates stay exact at any speed`() {
         for (rule in listOf(SpeedRule(-1, 0), SpeedRule(1, 0), SpeedRule(0, -1), SpeedRule(0, 1), SpeedRule(-1, 1), SpeedRule(1, -1, 4, 4))) {
             exactOverLoop(ninths, levelNamed("Ninths"), rule)

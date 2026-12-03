@@ -31,9 +31,9 @@ class SoundTest {
         val cycles = CycleFinder(sim).also { it.observe() }
         val score = Score(Random(seed))
         val number = com.schwii.divvyrune.engine.LEVELS.indexOf(level) + 1
-        fun tick(right: Boolean, voices: Int = Int.MAX_VALUE): List<Note> {
+        fun tick(right: Boolean, ahead: Float = 0f): List<Note> {
             sim.step(); cycles.observe()
-            return score.tick(sim, graph, level, cycles.cycle, number, 17, { right }, wire = false, tickSeconds = 1 / 3f, maxVoices = voices)
+            return score.tick(sim, graph, level, cycles.cycle, number, 17, { right }, wire = false, tickSeconds = 1 / 3f, ahead = ahead)
         }
     }
 
@@ -142,11 +142,31 @@ class SoundTest {
         synth.outputDelay = 0.1f
         synth.extraDelay = 0.05f
         val buf = FloatArray(Synth.BLOCK * 2)
-        // a note due in 0.4 s starts 0.15 s early; one due in 0.1 s starts at once
+        // a note due in 0.4 s starts 0.15 s early
         synth.play(listOf(Note(Inst.BELL, 440f, 0.5f, 0f, 0.3f, 0.4f)), Mix(master = 0.5f))
         fun firstSound(): Int { var at = 0; while (at < 48000) { synth.render(buf, Synth.BLOCK); val i = buf.indexOfFirst { abs(it) > 1e-6f }; if (i >= 0) return at + i / 2; at += Synth.BLOCK }; return -1 }
         val start = firstSound()
         assertTrue("started at sample $start", start in 11990..12010)
+    }
+
+    @Test fun `notes due sooner than the output's delay keep their spacing, and dropped notes never sound`() {
+        fun firstSound(notes: List<Note>, drop: Boolean = false): Int {
+            val synth = Synth(48000)
+            synth.outputDelay = 0.25f
+            synth.play(notes, Mix(master = 0.5f))
+            if (drop) synth.drop()
+            val buf = FloatArray(Synth.BLOCK * 2)
+            var at = 0
+            while (at < 48000) { synth.render(buf, Synth.BLOCK); val i = buf.indexOfFirst { abs(it) > 1e-6f }; if (i >= 0) return at + i / 2; at += Synth.BLOCK }
+            return -1
+        }
+        fun click(gain: Float, delay: Float) = Note(Inst.BELL, 440f, gain, 0f, 0.3f, delay)
+        // two notes 0.1 s apart, both due sooner than the lag: they start late together, still 0.1 s apart
+        val a = firstSound(listOf(click(0.5f, 0.05f), click(0.5f, 0.15f)))
+        val b = firstSound(listOf(click(0f, 0.05f), click(0.5f, 0.15f)))
+        assertTrue("the first starts at once ($a)", a in 0..10)
+        assertTrue("the second 0.1 s later (${b - a})", b - a in 4790..4810)
+        assertEquals("a dropped note never sounds", -1, firstSound(listOf(click(0.5f, 0.3f)), drop = true))
     }
 
     @Test fun `a way out shows glass shards, and every sound's visuals come with its flashes`() {
@@ -351,11 +371,27 @@ class SoundTest {
         assertNotEquals(at, again.score.tides.first { it.key == "filter" }.angle)
     }
 
-    @Test fun `busy speeds play fewer notes`() {
+    @Test fun `every marble reaching a way out is its own note, even when several arrive together`() {
         val r = Run(seventeenth, levelNamed("Seventeenth"))
+        var together = 0
         repeat(300) {
-            val n = r.tick(true, voices = 3)
-            assertTrue(n.size <= 3 * 4 + 4 + 4)   // three sounds with their layers, the solved chord, the chord pad
+            r.tick(true)
+            val out = r.sim.crossings.filter { r.graph.nodes[it.to].kind == com.schwii.divvyrune.engine.Kind.OUT }
+            val sounded = r.score.flashes.filter { it.role == Role.VANISH && it.marble >= 0 }
+            assertEquals(out.map { it.id }.sorted(), sounded.map { it.marble }.sorted())
+            if (out.groupBy { it.at }.values.any { it.size > 1 }) together++
+        }
+        assertTrue("some marbles leave at the same moment", together > 0)
+    }
+
+    @Test fun `notes worked out ahead keep their moments, and flashes keep theirs from when the tick is drawn`() {
+        val a = Run(ninths, levelNamed("Ninths"), seed = 3)
+        val b = Run(ninths, levelNamed("Ninths"), seed = 3)
+        repeat(120) {
+            val now = a.tick(true); val early = b.tick(true, ahead = 0.5f)
+            assertEquals(now.size, early.size)
+            now.zip(early).forEach { (x, y) -> assertEquals(x.delay + 0.5f, y.delay, 1e-5f) }
+            assertEquals(a.score.flashes.map { it.delay }, b.score.flashes.map { it.delay })
         }
     }
 

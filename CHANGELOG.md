@@ -62,6 +62,8 @@ First release.
 - Runes: lit runes turn as the build plays; tap one to hold it where it is (it dims) and hear what it moves. Held
   runes stay held on that level.
 - The speed button runs ×¼, ×½, ×1 (the default, the old ×½) and ×2; the old ×4 and ×16 are gone.
+- You hear what you see: every marble's sound plays at the exact moment it crosses, however close together, even
+  over Bluetooth; marbles sounding the same note at once each play their own note, from where they are.
 - A build needs at least two pieces to pass; levels a single piece could solve are gone.
 - Machines: a level's best builds (fewest pieces, smallest area) become machines you can place in other
   levels as a single piece, from the Machines button in the tray. A machine keeps the sides it was built with and

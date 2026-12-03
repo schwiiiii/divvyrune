@@ -50,15 +50,21 @@ class Synth(val rate: Int) {
     @Volatile var extraDelay = 0f
 
     /**
-     * Starts [notes] after each one's own delay, heading the effects for [mix]. Each starts that much earlier than
-     * its delay as the output lags, so it's heard on time; a note due sooner than that starts at once.
+     * Starts [notes] after each one's own delay, heading the effects for [mix]. Each starts as much earlier than its
+     * delay as the output lags, so it's heard on time. Notes are never bunched: if the first is due sooner than the
+     * lag, they all start that much later together, keeping their spacing (the game hands notes over a few ticks
+     * ahead, so that only happens while stepping).
      */
     fun play(notes: List<Note>, mix: Mix) {
         val now = rendered
-        val lead = max(0f, outputDelay + extraDelay)
-        for (n in notes) queue.add(Pending(n, max(now, now + ((n.delay - lead) * rate).toLong())))
+        val lead = min(max(0f, outputDelay + extraDelay), notes.minOfOrNull { it.delay }?.coerceAtLeast(0f) ?: 0f)
+        for (n in notes) queue.add(Pending(n, now + ((n.delay - lead) * rate).toLong()))
         target = mix
     }
+
+    /** Forgets every note not yet started (the game paused, or the build changed); ringing notes ring on. */
+    fun drop() { queue.clear(); dropping = true }
+    @Volatile private var dropping = false
 
     /** Lets the effects head for [mix] without new notes. */
     fun steer(mix: Mix) { target = mix }
@@ -98,13 +104,15 @@ class Synth(val rate: Int) {
 
     private fun block(out: FloatArray, off: Int, n: Int) {
         val start = rendered
+        if (dropping) { dropping = false; pending.clear() }
         while (true) pending += queue.poll() ?: break
         val it = pending.iterator()
         while (it.hasNext()) {
             val p = it.next()
             if (p.at < start + n) { voices += Voice.of(p.note, rate, max(0, (p.at - start).toInt())); it.remove() }
         }
-        while (voices.size > maxVoices) voices.removeAt(0)
+        // past the cap, the quietest ringing note goes (not the oldest: a long ring outlasts many short ones)
+        while (voices.size > maxVoices) voices.remove(voices.minBy { it.level })
         val m = target
         master = glide(master, m.master, 0.3f, n)
         cutoff = glide(cutoff, m.cutoff, 0.5f, n)
@@ -274,14 +282,20 @@ internal abstract class Voice(protected val rate: Int, pan: Float, private var w
         gl = cos(x); gr = sin(x)
     }
 
+    /** How loud it was over its last block (a note yet to start counts as loudest). */
+    var level = Float.MAX_VALUE; private set
+
     fun render(l: FloatArray, r: FloatArray, n: Int): Boolean {
         var i = 0
         if (wait > 0) { val w = min(wait, n); wait -= w; i = w; if (wait > 0) return true }
+        var peak = 0f
         while (i < n) {
             val s = next()
             l[i] += s * gl; r[i] += s * gr
+            peak = max(peak, abs(s))
             t++; i++
         }
+        level = peak
         return t < length
     }
 

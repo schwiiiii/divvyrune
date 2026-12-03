@@ -269,7 +269,7 @@ private fun ColumnScope.RhythmTab(game: Game, r: Recipe) {
         Knob(game, "Tempo", r.tempo, 1f..8f, String.format(Locale.ROOT, "%.1f/s", r.tempo)) { r.copy(tempo = it) }
         Knob(game, "Accent", r.accentGain, 1f..3f, pct(r.accentGain)) { r.copy(accentGain = it) }
         Knob(game, "Velocity spread", r.velocity, 0f..0.5f, "±${pct(r.velocity)}") { r.copy(velocity = it) }
-        Knob(game, "Repeats louder", r.repeatBoost, 0f..1f, pct(r.repeatBoost)) { r.copy(repeatBoost = it) }
+        Knob(game, "Pile as one: louder", r.repeatBoost, 0f..1f, pct(r.repeatBoost)) { r.copy(repeatBoost = it) }
         Knob(game, "Pile strum", r.strum, 0f..0.12f, ms(r.strum)) { r.copy(strum = it) }
         Knob(game, "Build-up step", r.buildStep.toFloat(), 1f..32f, "${r.buildStep} t", steps = 30) { r.copy(buildStep = it.roundToInt()) }
         Knob(game, "Settling volume", r.settleVol, 0f..1f, pct(r.settleVol)) { r.copy(settleVol = it) }
