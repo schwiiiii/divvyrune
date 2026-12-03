@@ -201,6 +201,7 @@ private fun Tabs(names: List<String>, at: Int, pick: (Int) -> Unit) {
 private fun ColumnScope.SoundsTab(game: Game, r: Recipe) {
     fun set(v: Recipe) = game.tune(v)
     Section("What sounds show")
+    Toggle("Show sounds", "Off: nothing shows for any sound, whatever its card picks", r.marbleFlash) { set(r.copy(marbleFlash = it)) }
     Label("Each sound picks what the board shows when it plays (on its card below). Bursts fly the way the marble was going.")
     SideBySide(
         { m -> Select("Colour", listOf("the sound's", "the marble's", "white"), r.flashColour.ordinal, m) { set(r.copy(flashColour = FlashColour.entries[it])) } },
@@ -296,7 +297,6 @@ private fun ColumnScope.MixTab(game: Game, r: Recipe) {
 
     Section("Room and tone")
     Toggle("Pan by position", "Sounds sit left or right by where they are on the board; off: centred", r.pan) { set(r.copy(pan = it)) }
-    Toggle("Flashes", "Pieces and marbles flash when they sound", r.marbleFlash) { set(r.copy(marbleFlash = it)) }
     Knobs {
         Knob(game, "Master", r.master, 0f..1f, pct(r.master)) { r.copy(master = it) }
         Knob(game, "Reverb", r.reverb, 0f..1f, pct(r.reverb)) { r.copy(reverb = it) }

@@ -57,6 +57,7 @@ First release.
   sparks, flying the way the marble was going and as fast. Ways out shatter into glass to start. The lab sets their
   colour (the sound's, the marble's or white) and what their size follows.
 - The sound lab's phone speaker preview is gone: the lab plays on the phone itself.
+- The sound lab's switch for showing sounds sits with what sounds show, at the top of the Sounds tab.
 - When the flange rune swells and the sound starts to warble, the board ripples gently with it, its lines unbroken.
 - Runes: lit runes turn as the build plays; tap one to hold it where it is (it dims) and hear what it moves. Held
   runes stay held on that level.

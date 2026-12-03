@@ -186,7 +186,7 @@ class Chord(val tones: IntArray, val right: Boolean, val label: String)
     val settle: Boolean = true,
     /** Sounds sit left or right by where they are on the board (off: centred). */
     val pan: Boolean = true,
-    /** Pieces and marbles flash when they sound. */
+    /** Sounds show on the board, each as its [Part.shows] picks (off: nothing shows). */
     val marbleFlash: Boolean = true,
     /** Ticks a second at the default speed. */
     val tempo: Float = 3f,
