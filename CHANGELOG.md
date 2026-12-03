@@ -35,6 +35,10 @@ First release.
   included, along with the rune voices, each rune's depth, accents, the room, echo and compressor. New sounds can be
   switched on there: marbles joining or leaving a pile, a pile rolling on, a way out coming right, the loop being
   found; and new percussion: shaker, clap, snare, drum, wood block and cowbell.
+- The sound lab has experiments: marbles as droplets that shrink through splitters and grow through convergers
+  (their size follows the flow they carry, and marbles that meet merge into one drop), marbles that slow down leaving splitters and speed up leaving convergers (more the
+  more ways they split or join), piles drawn as one ball that grows and warms with its size, and new ways to pitch a
+  pile (strummed, up the chord, or one note from its sum, its sum folded into an octave, or its size).
 - When the flange rune swells and the sound starts to warble, the board ripples gently with it, its lines unbroken.
 - Runes: lit runes turn as the build plays; tap one to hold it where it is (it dims) and hear what it moves. Held
   runes stay held on that level.

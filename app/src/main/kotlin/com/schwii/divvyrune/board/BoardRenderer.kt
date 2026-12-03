@@ -24,6 +24,7 @@ import com.schwii.divvyrune.wood.hashCell
 import com.schwii.divvyrune.wood.routePoint
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.log2
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -229,32 +230,59 @@ class BoardRenderer(
             s.flipperAngles[i] = ang
             if (list.size > 1 || painter is WirePainter) run { painter.turn(c, lay.x(i), lay.y(i), lay.size(i), nodes[i].tile, active, ang, list.map { s.sideTo(i, it) }) }
         }
-        // marbles: the first half of a tick finishes the old cell's route, the second half starts the new one. Marbles
-        // sharing a route (a pile travelling together) string out along it, a little apart.
+        // marbles: the first half of a tick finishes the old cell's route, the second half starts the new one. With
+        // pace, each marble is drawn where it was its lag ago (or will be, ahead), which stays on those two routes.
+        // Marbles sharing a route (a pile travelling together) string out along it, a little apart, or with piles as
+        // one ball, roll as one ball that grows and warms with the pile.
+        val rc = s.recipe
+        class Spot(val id: Int, val node: Int, val from: Int, val to: Int, val t: Float, val sz: Float, val lo: Float, val hi: Float)
+        val spots = LinkedHashMap<Long, ArrayList<Spot>>()
         sim.n.forEachIndexed { i, sn ->
-            if (sn.items.isEmpty()) return@forEachIndexed
-            val routes = sn.items.indices.groupBy { k -> sn.items[k].pf * 8 + if (a < 0.5f) 0 else s.exitSide(i, k) + 1 }
-            for (ks in routes.values) ks.forEachIndexed { q, k ->
-                val it = sn.items[k]
-                val off = (q - (ks.size - 1) / 2f) * PILE_GAP
-                val p = when {
-                    it.pf == i -> lay.at(i, it.curIn, s.exitSide(i, k), (0.5f + off).coerceIn(0.05f, 0.95f))
-                    a < 0.5f -> lay.at(it.pf, it.prevIn, s.sideTo(it.pf, i), (0.5f + a + off).coerceIn(0.05f, 1f))
-                    else -> lay.at(i, it.curIn, s.exitSide(i, k), (a - 0.5f + off).coerceIn(0f, 0.95f))
+            sn.items.forEachIndexed { k, it ->
+                val b = a - s.lagOf(it.id)
+                val sp = when {
+                    it.pf == i -> Spot(it.id, i, it.curIn, s.exitSide(i, k), 0.5f, lay.size(i), 0.05f, 0.95f)
+                    b < 0.5f -> Spot(it.id, it.pf, it.prevIn, s.sideTo(it.pf, i), 0.5f + b, lay.size(it.pf), 0.05f, 1f)
+                    else -> Spot(it.id, i, it.curIn, s.exitSide(i, k), b - 0.5f, lay.size(i), 0f, 0.95f)
                 }
-                val sz = if (a < 0.5f && it.pf != i) lay.size(it.pf) else lay.size(i)
+                // a pile leaving a cell strings out together whichever sides its marbles came in by, each on its own curve
+                val from = if (sp.node == it.pf && it.pf != i) 5L else sp.from + 1L
+                spots.getOrPut((sp.node.toLong() shl 8) or (from shl 4) or (sp.to + 1L)) { ArrayList() } += sp
+            }
+        }
+        for (ks in spots.values) {
+            if (rc.pileBall) {
+                val t = ks.sumOf { it.t.toDouble() }.toFloat() / ks.size
+                val p = lay.at(ks[0].node, ks[0].from, ks[0].to, t.coerceIn(ks[0].lo, ks[0].hi))
+                val n = ks.size.toFloat()
+                val grow = if (rc.drops) drop(ks.sumOf { s.volumeOf(it.id).toDouble() }.toFloat(), rc.dropSize)
+                    else (1 + rc.pileGrow * log2(n)).coerceAtMost(2.4f)
+                val warm = if (rc.pileTint) (log2(n) / 4f).coerceIn(0f, 1f) else 0f
                 run {
-                    painter.marble(c, p[0], p[1], sz)
-                    marbleFlash(c, it.id, p[0], p[1], sz, now)
+                    painter.marble(c, p[0], p[1], ks[0].sz, 1f, grow, warm)
+                    val heard = ks.maxByOrNull { s.marblePulses[it.id]?.at ?: -1f }!!
+                    marbleFlash(c, heard.id, p[0], p[1], ks[0].sz * grow, now)
+                }
+                continue
+            }
+            ks.forEachIndexed { q, sp ->
+                val off = (q - (ks.size - 1) / 2f) * PILE_GAP
+                val p = lay.at(sp.node, sp.from, sp.to, (sp.t + off).coerceIn(sp.lo, sp.hi))
+                val grow = if (rc.drops) drop(s.volumeOf(sp.id), rc.dropSize) else 1f
+                run {
+                    painter.marble(c, p[0], p[1], sp.sz, 1f, grow)
+                    marbleFlash(c, sp.id, p[0], p[1], sp.sz * grow, now)
                 }
             }
         }
         for (g in sim.ghosts) {
-            val p = if (a < 0.5f) lay.at(g.from, g.item?.curIn ?: NONE, s.sideTo(g.from, g.to), 0.5f + a)
-            else lay.at(g.to, s.sideTo(g.to, g.from), NONE, a - 0.5f)
-            val fade = if (a < 0.5f) 1f else max(0f, 1f - (a - 0.5f) * 2)
+            val b = a - s.lagOf(g.id)
+            val p = if (b < 0.5f) lay.at(g.from, g.item?.curIn ?: NONE, s.sideTo(g.from, g.to), 0.5f + b)
+            else lay.at(g.to, s.sideTo(g.to, g.from), NONE, (b - 0.5f).coerceAtMost(1f))
+            val fade = if (b < 0.5f) 1f else max(0f, 1f - (b - 0.5f) * 2)
+            val grow = if (rc.drops) drop(s.volumeOf(g.id), rc.dropSize) else 1f
             run {
-                painter.marble(c, p[0], p[1], lay.size(g.from), fade)
+                painter.marble(c, p[0], p[1], lay.size(g.from), fade, grow)
                 marbleFlash(c, g.id, p[0], p[1], lay.size(g.from), now)
             }
         }
@@ -387,6 +415,9 @@ private const val WARBLE = 0.04f
 /** How long a piece's flash lasts, and a marble's. */
 private const val PULSE_MS = 350f
 private const val MARBLE_PULSE_MS = 650f
+
+/** A drop of [volume] (1: a whole input's flow) as a scale on a marble's size: volume to the [power], kept visible and within its cell. */
+private fun drop(volume: Float, power: Float) = Math.pow(volume.toDouble(), power.toDouble()).toFloat().coerceIn(0.25f, 2.6f)
 
 /** How far apart marbles sharing a route string out, as a share of a cell's route. */
 private const val PILE_GAP = 0.2f

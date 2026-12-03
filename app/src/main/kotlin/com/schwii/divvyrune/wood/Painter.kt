@@ -340,12 +340,15 @@ open class Painter(private val labelFace: Typeface = Fonts.label, private val la
     }
 
     /** A clear glass marble with its shadow, as wide as the channels of a cell [z] across; [alpha] fades it out. */
-    open fun marble(c: Canvas, x: Float, y: Float, z: Float, alpha: Float = 1f) {
-        val r = chan(z) * 0.5f   // it fills the channel it rolls in
+    /** A glass marble; [grow] scales it (a pile drawn as one ball), [warm] tints it from sea glass to amber (0–1). */
+    open fun marble(c: Canvas, x: Float, y: Float, z: Float, alpha: Float = 1f, grow: Float = 1f, warm: Float = 0f) {
+        val r = chan(z) * 0.5f * grow   // it fills the channel it rolls in
         val a = (alpha * 255).toInt().coerceIn(0, 255)
         fill.color = rgba(50, 30, 15, 0.25); fill.alpha = (fill.alpha * alpha).toInt()
         rect.set(x + r * 0.25f - r * 0.95f, y + r * 0.45f - r * 0.55f, x + r * 0.25f + r * 0.95f, y + r * 0.45f + r * 0.55f); c.drawOval(rect, fill)
-        shade(RadialGradient(x - r * 0.35f, y - r * 0.4f, r * 1.35f, intArrayOf(rgba(255, 255, 255, 0.95), rgba(190, 225, 222, 0.8), rgba(80, 140, 140, 0.9)),
+        fun mix(p: Int, q: Int) = (p + (q - p) * warm).toInt()
+        shade(RadialGradient(x - r * 0.35f, y - r * 0.4f, r * 1.35f,
+            intArrayOf(rgba(255, 255, mix(255, 235), 0.95), rgba(mix(190, 245), mix(225, 190), mix(222, 110), 0.8), rgba(mix(80, 175), mix(140, 90), mix(140, 30), 0.9)),
             floatArrayOf(0.04f, 0.25f, 0.75f), Shader.TileMode.CLAMP))
         fill.alpha = a
         c.drawCircle(x, y, r, fill); fill.shader = null; fill.alpha = 255
