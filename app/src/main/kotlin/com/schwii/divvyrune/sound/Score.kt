@@ -84,6 +84,9 @@ enum class PitchFrom { MARBLE, WHICH, BOARD, ROOT }
  */
 enum class PilePitch { EACH, STRUM, RISE, SUM, MOD, SIZE }
 
+/** What a piece does to the speed of a marble leaving it (a sound lab experiment). */
+enum class Speed { OFF, SLOW, FAST }
+
 /** How one role sounds: its own instrument, level, octave, ring (s) and pitch source. */
 @Serializable data class Part(val inst: Inst, val vol: Float, val oct: Int, val decay: Float, val from: PitchFrom, val on: Boolean = true)
 
@@ -212,26 +215,21 @@ class Chord(val tones: IntArray, val right: Boolean, val label: String)
     val makeup: Float = 2.2f,
     val lowCut: Float = 35f,
     /**
-     * Experiments, all off by default. Pace: a marble drifts behind its tick leaving a splitter and ahead leaving a
-     * converger, by the share of flow it carries ([paceSplit] × (1 − 1/exits), [paceJoin] × (1 − 1/inputs), of up to
-     * nearly half a tick), easing into its new pace; [paceKeep] adds each piece's pace up along the path (off: the last
-     * splitter or converger sets it); with [paceSound] its notes wait until it's drawn there. The sim's rules don't change.
+     * Experiments, all off by default. Speed: leaving a splitter or converger a marble's speed is multiplied by the
+     * piece's ratio, slower (× 1/ways) or faster (× ways) ([speedSplit], [speedJoin]), multiplying along its path and
+     * held between 1/[slowest] and [fastest] cells a tick. Live play only: Check keeps one cell a tick.
      */
-    val paceSplit: Float = 0f,
-    val paceJoin: Float = 0f,
-    val paceKeep: Boolean = false,
-    val paceSound: Boolean = true,
-    /** Marbles sharing a route are drawn as one ball, [pileGrow] bigger each time the pile doubles, warmer with [pileTint]. */
-    val pileBall: Boolean = false,
-    val pileGrow: Float = 0.3f,
-    val pileTint: Boolean = false,
+    val speedSplit: Speed = Speed.OFF,
+    val speedJoin: Speed = Speed.OFF,
+    val slowest: Int = 8,
+    val fastest: Int = 8,
     /**
-     * Marbles as droplets: each one's size follows the flow it carries, shrinking through splitters and growing
-     * through convergers (radius ∝ volume^[dropSize]: ⅓ is a real drop's); a pile drawn as one ball holds its marbles'
-     * volumes together.
+     * A pile is drawn as one drop, as wide as the cube root of its marble count (a real drop's size), up to
+     * [pileMax] marbles across; warmer with [pileTint].
      */
-    val drops: Boolean = false,
-    val dropSize: Float = 0.34f,
+    val pileBall: Boolean = false,
+    val pileMax: Float = 2.5f,
+    val pileTint: Boolean = false,
     /** How a pile's marbles are pitched when they sound together. */
     val pilePitch: PilePitch = PilePitch.EACH,
     val parts: Map<Role, Part> = PARTS,
@@ -392,7 +390,7 @@ class Score(private val random: Random = Random.Default) {
      */
     fun tick(
         sim: Sim, graph: Graph, level: Level, cycle: Cycle?, number: Int, count: Int, exitRight: (Int) -> Boolean,
-        wire: Boolean, tickSeconds: Float, maxVoices: Int = recipe.maxVoices, lagOf: (Int) -> Float = { 0f },
+        wire: Boolean, tickSeconds: Float, maxVoices: Int = recipe.maxVoices
     ): List<Note> {
         if (sim !== this.sim) { tone.clear(); born.clear(); this.sim = sim }
         val lk = "${level.name}/$number/$count"
@@ -464,19 +462,19 @@ class Score(private val random: Random = Random.Default) {
                 t = startPitch(from.inputId)
                 born[h.id] = tk
                 // every marble appearing sounds: on the loop's accents fully, between them as a soft ghost note
-                raw += Raw(Role.APPEAR, pitch(Role.APPEAR, t, from.inputId, h.from), h.from, h.id, if (accent) 1.0 else recipe.ghost.toDouble())
+                raw += Raw(Role.APPEAR, pitch(Role.APPEAR, t, from.inputId, h.from), h.from, h.id, if (accent) 1.0 else recipe.ghost.toDouble(), at = h.at)
             } else {
                 t = tone[h.id] ?: 0
                 if (from.kind == Kind.SPLIT) {
                     val k = from.succ.size
                     val b = from.succ.indexOf(i)
                     t = splitMove(t, h.from, k, b)
-                    if (recipe.splitEvery || b == k - 1) raw += Raw(Role.SPLIT, pitch(Role.SPLIT, t, b, h.from), h.from, h.id)   // once a round
-                    raw += Raw(Role.FLIP, pitch(Role.FLIP, t, (b + 1) % k, h.from), h.from, -1)
+                    if (recipe.splitEvery || b == k - 1) raw += Raw(Role.SPLIT, pitch(Role.SPLIT, t, b, h.from), h.from, h.id, at = h.at)   // once a round
+                    raw += Raw(Role.FLIP, pitch(Role.FLIP, t, (b + 1) % k, h.from), h.from, -1, at = h.at)
                 }
             }
             tone[h.id] = t
-            if (nodes[i].kind == Kind.MERGE && (recipe.joinEvery || nodes[i].pred.indexOf(h.from) == 0)) raw += Raw(Role.JOIN, pitch(Role.JOIN, t, 0, i), i, h.id)
+            if (nodes[i].kind == Kind.MERGE && (recipe.joinEvery || nodes[i].pred.indexOf(h.from) == 0)) raw += Raw(Role.JOIN, pitch(Role.JOIN, t, 0, i), i, h.id, at = h.at)
         }
         for (g in sim.ghosts) {
             val from = nodes[g.from]
@@ -484,8 +482,8 @@ class Score(private val random: Random = Random.Default) {
             if (g.item == null) {
                 // straight from an input to a way out
                 val t = startPitch(from.inputId)
-                raw += Raw(Role.APPEAR, pitch(Role.APPEAR, t, from.inputId, g.from), g.from, g.id, if (accent) 1.0 else recipe.ghost.toDouble())
-                raw += Raw(Role.VANISH, pitch(Role.VANISH, t, ex, g.to), g.to, g.id)
+                raw += Raw(Role.APPEAR, pitch(Role.APPEAR, t, from.inputId, g.from), g.from, g.id, if (accent) 1.0 else recipe.ghost.toDouble(), at = g.at)
+                raw += Raw(Role.VANISH, pitch(Role.VANISH, t, ex, g.to), g.to, g.id, at = g.at)
                 continue
             }
             var t = tone.remove(g.id) ?: 0
@@ -494,10 +492,10 @@ class Score(private val random: Random = Random.Default) {
                 val k = from.succ.size
                 val b = from.succ.indexOf(g.to)
                 t = splitMove(t, g.from, k, b)
-                if (recipe.splitEvery || b == k - 1) raw += Raw(Role.SPLIT, pitch(Role.SPLIT, t, b, g.from), g.from, g.id)
-                raw += Raw(Role.FLIP, pitch(Role.FLIP, t, (b + 1) % k, g.from), g.from, -1)
+                if (recipe.splitEvery || b == k - 1) raw += Raw(Role.SPLIT, pitch(Role.SPLIT, t, b, g.from), g.from, g.id, at = g.at)
+                raw += Raw(Role.FLIP, pitch(Role.FLIP, t, (b + 1) % k, g.from), g.from, -1, at = g.at)
             }
-            raw += Raw(Role.VANISH, pitch(Role.VANISH, t, ex, g.to), g.to, g.id)
+            raw += Raw(Role.VANISH, pitch(Role.VANISH, t, ex, g.to), g.to, g.id, at = g.at)
         }
         // marbles meeting in one cell (from different cells) strum a chord: one note per marble, up the chord from
         // the lowest; a pile travelling on together doesn't sound again
@@ -539,7 +537,7 @@ class Score(private val random: Random = Random.Default) {
             if (!recipe.part(r.role).on) continue
             if (recipe.buildUp && r.role != Role.VANISH && order.indexOf(r.role) > layersIn) continue
             val key = r.role.ordinal.toLong() * 10000 + r.deg + 5000
-            val m = merged.getOrPut(key) { Merge(r.role, r.deg, r.strum, recipe.part(r.role).vol, recipe.repeatBoost) }
+            val m = merged.getOrPut(key) { Merge(r.role, r.deg, r.strum, recipe.part(r.role).vol, recipe.repeatBoost, r.at) }
             m.soft = max(m.soft, r.soft)
             m.count++; m.x += nodeX.getOrElse(r.node) { 0.0 }; m.nodes += r.node; if (r.marble >= 0) m.marbles += r.marble
         }
@@ -562,8 +560,8 @@ class Score(private val random: Random = Random.Default) {
             val first = m.marbles.firstOrNull()
             val age = first?.let { id -> tk - (born[id] ?: bornLeaving[id] ?: tk) } ?: 0
             val far = if (first != null && recipe.pathRing) (0.5 + age / 10.0).coerceIn(0.5, 2.2) else 1.0
-            // a slow marble's notes wait until it's drawn there
-            val late = if (first != null && recipe.paceSound) max(0f, lagOf(first)) * tickSeconds else 0f
+            // with marble speeds, a marble sounds when it gets there in the tick
+            val late = m.at * tickSeconds
             val g = m.gain * m.soft * norm * vel * 0.5 * hush * acc
             for ((inst, lg) in layersFor(m.role, part.inst, wire)) {
                 out += Note(inst, lifted(freq, inst), (g * lg).toFloat(), pan.toFloat(), (part.decay * ring * far).toFloat(), (jitter + m.strum * recipe.strum + late).toFloat())
@@ -623,7 +621,7 @@ class Score(private val random: Random = Random.Default) {
                     PilePitch.MOD -> snap(Math.floorMod(sum, sc.size)) to 0
                     PilePitch.SIZE -> snap(wrapDeg(upChord(low, pile.size - 1))) to 0
                 }
-                raw[i] = Raw(r.role, deg, r.node, r.marble, r.soft, strum)
+                raw[i] = Raw(r.role, deg, r.node, r.marble, r.soft, strum, r.at)
             }
         }
     }
@@ -637,8 +635,8 @@ class Score(private val random: Random = Random.Default) {
         return x
     }
 
-    private class Raw(val role: Role, val deg: Int, val node: Int, val marble: Int, val soft: Double = 1.0, val strum: Int = 0)
-    private class Merge(val role: Role, val deg: Int, val strum: Int, val vol: Float, val boost: Float) {
+    private class Raw(val role: Role, val deg: Int, val node: Int, val marble: Int, val soft: Double = 1.0, val strum: Int = 0, val at: Float = 0f)
+    private class Merge(val role: Role, val deg: Int, val strum: Int, val vol: Float, val boost: Float, val at: Float) {
         var count = 0
         var soft = 0.0
         var x = 0.0

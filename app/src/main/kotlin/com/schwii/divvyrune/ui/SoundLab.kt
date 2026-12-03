@@ -62,6 +62,7 @@ import com.schwii.divvyrune.sound.Presets
 import com.schwii.divvyrune.sound.Recipe
 import com.schwii.divvyrune.sound.Role
 import com.schwii.divvyrune.sound.Scale
+import com.schwii.divvyrune.sound.Speed
 import com.schwii.divvyrune.sound.SplitMode
 import java.util.Locale
 import kotlin.math.PI
@@ -104,6 +105,8 @@ private val PILE_NOTES = mapOf(
     PilePitch.MOD to "One note: that sum folded into the first octave, held to the chord.",
     PilePitch.SIZE to "One note: the lowest, up a chord note per marble past the first. Bigger piles ring higher.",
 )
+
+private val SPEED_NAMES = listOf("same speed", "slow down", "speed up")
 
 private val PITCH_NAMES = mapOf(
     PitchFrom.MARBLE to "the marble",
@@ -237,18 +240,18 @@ internal fun ColumnScope.SoundLabSheet(game: Game) {
     Label("Ideas to try; not in the game's own sound or look yet.")
     Select("Pile pitch", PilePitch.entries.map { it.name.lowercase() }, r.pilePitch.ordinal) { set(r.copy(pilePitch = PilePitch.entries[it])) }
     Label("When several marbles in one cell sound together (leaving a splitter or the build, meeting, joining, scattering). " + PILE_NOTES.getValue(r.pilePitch))
-    Toggle("Marbles as droplets", "Each marble's size follows the flow it carries: it shrinks through a splitter and grows through a converger; with piles as one ball, marbles that meet merge into one drop", r.drops) { set(r.copy(drops = it)) }
-    Toggle("Piles as one ball", "Marbles rolling together are drawn as one ball that grows with the pile", r.pileBall) { set(r.copy(pileBall = it)) }
-    Toggle("Piles warm with size", "With one ball: sea glass turning amber as the pile reaches 16", r.pileTint) { set(r.copy(pileTint = it)) }
-    Toggle("Pace adds up", "Each splitter's and converger's pace adds along the path; off: the last one sets it", r.paceKeep) { set(r.copy(paceKeep = it)) }
-    Toggle("Notes wait for slow marbles", "A lagging marble's notes play when it's drawn there", r.paceSound) { set(r.copy(paceSound = it)) }
+    Toggle("Piles as one drop", "Marbles rolling together are drawn as one drop, as wide as the cube root of how many it holds (8 marbles: twice as wide)", r.pileBall) { set(r.copy(pileBall = it)) }
+    Toggle("Piles warm with size", "With one drop: sea glass turning amber as the pile reaches 16", r.pileTint) { set(r.copy(pileTint = it)) }
+    SideBySide(
+        { m -> Select("Splitters", SPEED_NAMES, r.speedSplit.ordinal, m) { set(r.copy(speedSplit = Speed.entries[it])) } },
+        { m -> Select("Convergers", SPEED_NAMES, r.speedJoin.ordinal, m) { set(r.copy(speedJoin = Speed.entries[it])) } },
+    )
+    Label("Marble speed: leaving a splitter or converger a marble goes slower (× 1/ways) or faster (× ways), multiplying along its path; it really moves that many cells a tick. Live play only: Check keeps one cell a tick.")
     Knobs {
-        Knob(game, "Ball growth", r.pileGrow, 0f..1f, "+${pct(r.pileGrow)}") { r.copy(pileGrow = it) }
-        Knob(game, "Drop sizing", r.dropSize, 0.1f..1f, String.format(Locale.ROOT, "^%.2f", r.dropSize)) { r.copy(dropSize = it) }
-        Knob(game, "Slow after splitters", r.paceSplit, 0f..1f, pct(r.paceSplit)) { r.copy(paceSplit = it) }
-        Knob(game, "Fast after convergers", r.paceJoin, 0f..1f, pct(r.paceJoin)) { r.copy(paceJoin = it) }
+        Knob(game, "Largest drop", r.pileMax, 1f..4f, String.format(Locale.ROOT, "×%.1f", r.pileMax)) { r.copy(pileMax = it) }
+        Knob(game, "Slowest", r.slowest.toFloat(), 2f..16f, "1/${r.slowest}", steps = 13) { r.copy(slowest = it.roundToInt()) }
+        Knob(game, "Fastest", r.fastest.toFloat(), 2f..16f, "×${r.fastest}", steps = 13) { r.copy(fastest = it.roundToInt()) }
     }
-    Label("Pace: a marble falls behind its tick leaving a splitter and runs ahead leaving a converger, more the more ways it splits or joins (× 1 − 1/ways, up to almost half a tick). The puzzle's rules don't change.")
 
     Section("Runes")
     Label("The tides behind the sound: how far they swing, how slowly, and how much each one moves.")
