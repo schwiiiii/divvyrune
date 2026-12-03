@@ -186,7 +186,7 @@ class Chord(val tones: IntArray, val right: Boolean, val label: String)
     val settle: Boolean = true,
     /** Sounds sit left or right by where they are on the board (off: centred). */
     val pan: Boolean = true,
-    /** Pieces and marbles flash when they sound. */
+    /** Sounds show on the board, each as its [Part.shows] picks (off: nothing shows). */
     val marbleFlash: Boolean = true,
     /** Ticks a second at the default speed. */
     val tempo: Float = 3f,
@@ -199,7 +199,7 @@ class Chord(val tones: IntArray, val right: Boolean, val label: String)
     val velocity: Float = 0.12f,
     /** With [buildUp], a new kind of sound comes in every this many ticks (or every loop, if shorter). */
     val buildStep: Int = 8,
-    /** How much louder a sound gets each time the count of the same sound in one tick doubles. */
+    /** How much louder a pile sounding as one note ([pilePitch] SUM, MOD, SIZE) gets each time its count doubles. */
     val repeatBoost: Float = 0.25f,
     /** The rune's ensemble: more voices doubling splits, joins and inputs, each fading in and out on its own tide. */
     val ensemble: Boolean = true,
@@ -379,6 +379,9 @@ class Score(private val random: Random = Random.Default) {
     private val tone = HashMap<Int, Int>()   // each marble's index into the chord's notes
     private val born = HashMap<Int, Int>()   // the tick each marble appeared
     private var sim: Sim? = null
+
+    /** Goes on with [copy] (a [Sim.copy] of the sim it was hearing) as if it were the same sim: marbles keep their notes. */
+    fun follow(copy: Sim) { sim = copy }
     private var graph: Graph? = null
     private var cycle: Cycle? = null
     private var levelKey = ""
@@ -446,12 +449,13 @@ class Score(private val random: Random = Random.Default) {
 
     /**
      * One tick: [sim] has just stepped. Level [number] of [count] sets the key and mode; [exitRight] says whether the way
-     * out at a node is right now; [tickSeconds] is how long a tick lasts at the current speed. Returns the notes to play;
-     * [mix] has the effects' targets and [flashes] what sounded.
+     * out at a node is right now; [tickSeconds] is how long a tick lasts at the current speed; [ahead] is how long
+     * (s) before the tick is drawn its notes are worked out, added to each note's delay. Returns the notes to play;
+     * [mix] has the effects' targets and [flashes] what sounded (their delays from when the tick is drawn).
      */
     fun tick(
         sim: Sim, graph: Graph, level: Level, cycle: Cycle?, number: Int, count: Int, exitRight: (Int) -> Boolean,
-        wire: Boolean, tickSeconds: Float, maxVoices: Int = Int.MAX_VALUE
+        wire: Boolean, tickSeconds: Float, ahead: Float = 0f
     ): List<Note> {
         if (sim !== this.sim) { tone.clear(); born.clear(); this.sim = sim }
         val lk = "${level.name}/$number/$count"
@@ -587,21 +591,20 @@ class Score(private val random: Random = Random.Default) {
         }
         if (recipe.pilePitch != PilePitch.EACH) pilePitch(raw)
 
-        // the mix: sounds come in one at a time; repeats merge; only the loudest few sound
+        // the mix: sounds come in one at a time (with build-up); every sound plays, each as its own note, where it is
         val order = Recipe.LAYERS.filter { has(it) }
         val layersIn = if (settling) 0 else (tk - cycle!!.start - 1) / max(1, min(cycle.length, recipe.buildStep))
-        val merged = LinkedHashMap<Triple<Role, Int, Float>, Merge>()
+        val picked = ArrayList<Merge>()
+        val piles = HashMap<Int, Merge>()   // piles sounding as one note
         for (r in raw) {
             if (!recipe.part(r.role).on) continue
             if (recipe.buildUp && r.role != Role.VANISH && order.indexOf(r.role) > layersIn) continue
-            // the same sound on the same note at the same moment plays once, louder
-            val m = merged.getOrPut(Triple(r.role, r.deg, r.at)) { Merge(r.role, r.deg, r.strum, recipe.part(r.role).vol, recipe.repeatBoost, r.at) }
+            val m = if (r.pile >= 0) piles.getOrPut(r.pile) { Merge(r.role, r.deg, r.strum, recipe.part(r.role).vol, r.at, recipe.repeatBoost).also { picked += it } }
+                else Merge(r.role, r.deg, r.strum, recipe.part(r.role).vol, r.at, 0f).also { picked += it }
             m.count++; m.x += nodeX.getOrElse(r.node) { 0.0 }; m.nodes += r.node; if (r.marble >= 0) { m.marbles += r.marble; m.places += r.node }
         }
-        // every sound plays; only when thinned (fast play) do ways out come first, then the loudest
-        val picked = if (merged.size <= maxVoices) merged.values.toList()
-            else merged.values.sortedWith(compareByDescending<Merge> { it.role == Role.VANISH }.thenByDescending { it.gain }).take(maxVoices)
-        val norm = 1 / sqrt(max(1.0, picked.size / 2.0))
+        // notes sounding at the same moment share the loudness a lone note has (notes at other moments don't count)
+        val together = picked.groupingBy { it.at to it.strum }.eachCount()
         val spread = 1 - recipe.spreadTide + recipe.spreadTide * v[2]
         val hush = if (settling && recipe.settle) recipe.settleVol.toDouble() else 1.0
         val acc = if (accent) recipe.accentGain.toDouble() else 1.0
@@ -610,6 +613,7 @@ class Score(private val random: Random = Random.Default) {
         for (m in picked) {
             val part = recipe.part(m.role)
             val x = m.x / m.count
+            val norm = 1 / sqrt(max(1.0, together.getValue(m.at to m.strum) / 2.0))
             val pan = if (!recipe.pan) 0.0 else ((x - x0) / max(1.0, x1 - x0) * 2 - 1) * recipe.panWidth * spread
             val jitter = random.nextDouble() * recipe.humanize
             val vel = 1 - recipe.velocity + random.nextDouble() * 2 * recipe.velocity
@@ -624,7 +628,7 @@ class Score(private val random: Random = Random.Default) {
             for ((inst, lg) in layersFor(m.role, part.inst, wire)) {
                 out += Note(inst, lifted(freq, inst), (g * lg).toFloat(), pan.toFloat(), (part.decay * ring * far).toFloat(), (jitter + m.strum * recipe.strum + late).toFloat())
             }
-            val delay = (m.strum * recipe.strum + late).toFloat()
+            val delay = (m.strum * recipe.strum + m.at * tickSeconds).toFloat()
             for (n in m.nodes.distinct()) fl += Flash(n, -1, m.role, g.toFloat(), delay, lone = m.marbles.isEmpty())
             m.marbles.forEachIndexed { k, id -> fl += Flash(-1, id, m.role, g.toFloat(), delay, place = m.places[k]) }
         }
@@ -646,7 +650,7 @@ class Score(private val random: Random = Random.Default) {
             flangeRate = ((0.08 + 0.06 * (1 + v[3])) * recipe.flangeSpeed).toFloat(),
             lift = recipe.lift * 1.2f,
         )
-        return out
+        return if (ahead == 0f) out else out.map { Note(it.inst, it.freq, it.gain, it.pan, it.decay, it.delay + ahead) }
     }
 
     private var echoTime = 0.5f
@@ -661,12 +665,13 @@ class Score(private val random: Random = Random.Default) {
     private var chordPasses = 0
 
     /**
-     * Pitches each pile (several marbles sounding one role from one cell this tick) by [Recipe.pilePitch]; single-note
-     * ways give every marble the same note, so they sound as one, louder for the repeats.
+     * Pitches each pile (several marbles sounding one role from one cell at one moment) by [Recipe.pilePitch];
+     * single-note ways make the pile one note, louder for the repeats.
      */
     private fun pilePitch(raw: MutableList<Raw>) {
         val piles = raw.withIndex().filter { it.value.marble >= 0 && it.value.role.marble }.groupBy { Triple(it.value.role, it.value.node, it.value.at) }
-        for (pile in piles.values) {
+        val one = recipe.pilePitch in setOf(PilePitch.SUM, PilePitch.MOD, PilePitch.SIZE)
+        for ((n, pile) in piles.values.withIndex()) {
             if (pile.size < 2) continue
             val sorted = pile.sortedBy { it.value.deg }
             val low = sorted[0].value.deg
@@ -680,7 +685,7 @@ class Score(private val random: Random = Random.Default) {
                     PilePitch.MOD -> snap(Math.floorMod(sum, sc.size)) to 0
                     PilePitch.SIZE -> snap(wrapDeg(upChord(low, pile.size - 1))) to 0
                 }
-                raw[i] = Raw(r.role, deg, r.node, r.marble, strum, r.at)
+                raw[i] = Raw(r.role, deg, r.node, r.marble, strum, r.at, if (one) n else -1)
             }
         }
     }
@@ -694,13 +699,15 @@ class Score(private val random: Random = Random.Default) {
         return x
     }
 
-    private class Raw(val role: Role, val deg: Int, val node: Int, val marble: Int, val strum: Int = 0, val at: Float = 0f)
-    private class Merge(val role: Role, val deg: Int, val strum: Int, val vol: Float, val boost: Float, val at: Float) {
+    /** A sound something made; [pile] ≥ 0 groups a pile sounding as one note. */
+    private class Raw(val role: Role, val deg: Int, val node: Int, val marble: Int, val strum: Int = 0, val at: Float = 0f, val pile: Int = -1)
+    /** One note to play, and what made it: one sound, or a pile sounding as one, [boost] louder each time it doubles. */
+    private class Merge(val role: Role, val deg: Int, val strum: Int, val vol: Float, val at: Float, val boost: Float) {
         var count = 0
         var x = 0.0
-        val nodes = ArrayList<Int>(2)
-        val marbles = ArrayList<Int>(2)
-        val places = ArrayList<Int>(2)   // the piece each marble sounded at
+        val nodes = ArrayList<Int>(1)
+        val marbles = ArrayList<Int>(1)
+        val places = ArrayList<Int>(1)   // the piece each marble sounded at
         val gain get() = vol * (1 + boost * log2(count.toDouble()))
     }
 

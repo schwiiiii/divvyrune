@@ -87,7 +87,7 @@ class Snapshot(val tick: Int, val emitted: Int, val sunk: IntArray, val emittedB
  * layout sets only the rhythm, where marbles meet and when they leave. Nodes run in board order, so results never
  * depend on placement order.
  */
-class Sim(g: Graph, val rates: List<Frac>, val speeds: SpeedRule? = null) {
+class Sim(private val g: Graph, val rates: List<Frac>, val speeds: SpeedRule? = null) {
     /** A single input sending one marble every [t] ticks. */
     constructor(g: Graph, t: Int) : this(g, listOf(Frac(1, t)))
     constructor(g: Graph, level: Level, speeds: SpeedRule? = null) : this(g, level.inputs, speeds)
@@ -255,6 +255,24 @@ class Sim(g: Graph, val rates: List<Frac>, val speeds: SpeedRule? = null) {
     }
 
     fun snap() = Snapshot(tick, emitted, IntArray(n.size) { n[it].sunk }, emittedBy.copyOf())
+
+    /** A copy that goes on exactly as this one would: the same marbles (same numbers) in the same places and turns. */
+    fun copy(): Sim = Sim(g, rates, speeds).also { c ->
+        c.tick = tick; c.emitted = emitted; c.deepest = deepest; c.nextId = nextId
+        emittedBy.copyInto(c.emittedBy)
+        val made = HashMap<Item, Item>()
+        fun dup(it: Item): Item = made.getOrPut(it) {
+            Item(it.id, it.pf, it.mt).also { d ->
+                d.curIn = it.curIn; d.prevIn = it.prevIn; d.at = it.at; d.speed = it.speed; d.f = it.f; d.next = it.next
+                d.prev = it.prev; d.then = it.then; d.src = it.src; d.steps = it.steps; d.since = it.since; d.track += it.track
+            }
+        }
+        n.forEachIndexed { i, s -> val d = c.n[i]; d.rr = s.rr; d.pass = s.pass; d.sunk = s.sunk; d.most = s.most; s.items.mapTo(d.items, ::dup) }
+        c.ghosts = ghosts.map { Ghost(it.id, it.from, it.to, it.item?.let(::dup), it.at) }
+        c.hops += hops
+        crossings.mapTo(c.crossings) { Cross(it.id, it.from, it.to, it.at, it.item?.let(::dup)) }
+        gone.mapTo(c.gone, ::dup)
+    }
 }
 
 /** A build's repeating loop: after settling for [start] ticks, the whole board repeats every [length] ticks. */
@@ -270,6 +288,9 @@ data class Cycle(val start: Int, val length: Int) {
 class CycleFinder(private val sim: Sim, private val maxTicks: Int = MAX_CYCLE_TICKS) {
     private val seen = HashMap<Long, Int>()
     var cycle: Cycle? = null; private set
+
+    /** This finder as it stands, watching [other] (a [Sim.copy] of its sim) from here on. */
+    fun copy(other: Sim) = CycleFinder(other, maxTicks).also { it.seen += seen; it.cycle = cycle }
 
     /** Call after each step (and once before the first). */
     fun observe() {

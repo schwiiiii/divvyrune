@@ -201,6 +201,7 @@ private fun Tabs(names: List<String>, at: Int, pick: (Int) -> Unit) {
 private fun ColumnScope.SoundsTab(game: Game, r: Recipe) {
     fun set(v: Recipe) = game.tune(v)
     Section("What sounds show")
+    Toggle("Show sounds", "Off: nothing shows for any sound, whatever its card picks", r.marbleFlash) { set(r.copy(marbleFlash = it)) }
     Label("Each sound picks what the board shows when it plays (on its card below). Bursts fly the way the marble was going.")
     SideBySide(
         { m -> Select("Colour", listOf("the sound's", "the marble's", "white"), r.flashColour.ordinal, m) { set(r.copy(flashColour = FlashColour.entries[it])) } },
@@ -268,7 +269,7 @@ private fun ColumnScope.RhythmTab(game: Game, r: Recipe) {
         Knob(game, "Tempo", r.tempo, 1f..8f, String.format(Locale.ROOT, "%.1f/s", r.tempo)) { r.copy(tempo = it) }
         Knob(game, "Accent", r.accentGain, 1f..3f, pct(r.accentGain)) { r.copy(accentGain = it) }
         Knob(game, "Velocity spread", r.velocity, 0f..0.5f, "±${pct(r.velocity)}") { r.copy(velocity = it) }
-        Knob(game, "Repeats louder", r.repeatBoost, 0f..1f, pct(r.repeatBoost)) { r.copy(repeatBoost = it) }
+        Knob(game, "Pile as one: louder", r.repeatBoost, 0f..1f, pct(r.repeatBoost)) { r.copy(repeatBoost = it) }
         Knob(game, "Pile strum", r.strum, 0f..0.12f, ms(r.strum)) { r.copy(strum = it) }
         Knob(game, "Build-up step", r.buildStep.toFloat(), 1f..32f, "${r.buildStep} t", steps = 30) { r.copy(buildStep = it.roundToInt()) }
         Knob(game, "Settling volume", r.settleVol, 0f..1f, pct(r.settleVol)) { r.copy(settleVol = it) }
@@ -296,7 +297,6 @@ private fun ColumnScope.MixTab(game: Game, r: Recipe) {
 
     Section("Room and tone")
     Toggle("Pan by position", "Sounds sit left or right by where they are on the board; off: centred", r.pan) { set(r.copy(pan = it)) }
-    Toggle("Flashes", "Pieces and marbles flash when they sound", r.marbleFlash) { set(r.copy(marbleFlash = it)) }
     Knobs {
         Knob(game, "Master", r.master, 0f..1f, pct(r.master)) { r.copy(master = it) }
         Knob(game, "Reverb", r.reverb, 0f..1f, pct(r.reverb)) { r.copy(reverb = it) }
