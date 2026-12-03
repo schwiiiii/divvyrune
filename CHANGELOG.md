@@ -45,6 +45,12 @@ First release.
 - More sound lab experiments: fading trails behind the marbles, marble colours, and a switch for the splitter's
   highlight. A marble's colour, its trail's length and a drop's size can each follow its speed, pile size, pitch,
   how far it has come, its input or a value of its own.
+- Every piece sounds as a marble crosses its edge: entering and leaving splitters, convergers, bridges and machines,
+  leaving an input and leaving the build each have their own sound in the sound lab (the new ones off to start).
+  Sounds and flashes come the moment a marble crosses, at any marble speed, not as it sets off from a cell's middle.
+- Every sound that's on plays: no cap on sounds a tick, splitters and convergers sound for every marble, and loop
+  accents (now off to start) only make beats louder, never silence the rest.
+- The sound lab has tabs: Sounds, Harmony, Rhythm, Mix, Runes and Experiments.
 - When the flange rune swells and the sound starts to warble, the board ripples gently with it, its lines unbroken.
 - Runes: lit runes turn as the build plays; tap one to hold it where it is (it dims) and hear what it moves. Held
   runes stay held on that level.

@@ -26,12 +26,12 @@ class SoundTest {
 
     /** A level's build, its sim, and a score, run a tick at a time. */
     private inner class Run(code: String, val level: Level, seed: Int = 1) {
-        val graph: Graph = buildGraph(decodeGrid(code).tiles!!, level)
+        val graph: Graph = decodeGrid(code).let { d -> buildGraph(d.tiles!!, level, com.schwii.divvyrune.engine.MachineLib(d.machines.mapValues { com.schwii.divvyrune.engine.MachineDef(it.value) })) }
         val sim = Sim(graph, level)
         val cycles = CycleFinder(sim).also { it.observe() }
         val score = Score(Random(seed))
         val number = com.schwii.divvyrune.engine.LEVELS.indexOf(level) + 1
-        fun tick(right: Boolean, voices: Int = Recipe().maxVoices): List<Note> {
+        fun tick(right: Boolean, voices: Int = Int.MAX_VALUE): List<Note> {
             sim.step(); cycles.observe()
             return score.tick(sim, graph, level, cycles.cycle, number, 17, { right }, wire = false, tickSeconds = 1 / 3f, maxVoices = voices)
         }
@@ -125,7 +125,7 @@ class SoundTest {
         val most = HashMap<PilePitch, Int>()
         for (p in PilePitch.entries) {
             val run = Run(seventeenth, levelNamed("Seventeenth"))
-            run.score.recipe = Recipe(buildUp = false, ensemble = false, maxVoices = 40, pilePitch = p)
+            run.score.recipe = Recipe(buildUp = false, ensemble = false, pilePitch = p)
             repeat(400) {
                 val bells = run.tick(false).filter { it.inst == Inst.BELL }
                 val piles = run.score.flashes.filter { it.role == Role.STACK && it.node >= 0 }.map { it.node }.distinct().size
@@ -153,7 +153,7 @@ class SoundTest {
 
     @Test fun `the sound lab copies only what it changed`() {
         assertEquals("{}", Recipe().changes())
-        val r = Recipe(master = 0.3f, splitEvery = true, parts = Recipe.PARTS + (Role.JOIN to Recipe.PARTS.getValue(Role.JOIN).copy(inst = Inst.BELL)))
+        val r = Recipe(master = 0.3f, splitEvery = false, parts = Recipe.PARTS + (Role.JOIN to Recipe.PARTS.getValue(Role.JOIN).copy(inst = Inst.BELL)))
         val c = kotlinx.serialization.json.Json.parseToJsonElement(r.changes()).let { it as kotlinx.serialization.json.JsonObject }
         assertEquals(setOf("master", "splitEvery", "parts"), c.keys)
         assertEquals(setOf("JOIN"), (c["parts"] as kotlinx.serialization.json.JsonObject).keys)
@@ -174,9 +174,9 @@ class SoundTest {
             }
             return sounded to passes
         }
-        val (once, all) = heard(Recipe())
+        val (once, all) = heard(Recipe(splitEvery = false))
         assertTrue("once a round: $once of $all", once in 1 until all)
-        val (every, all2) = heard(Recipe(splitEvery = true))
+        val (every, all2) = heard(Recipe())
         assertEquals(all2, every)
     }
 
@@ -224,8 +224,8 @@ class SoundTest {
         repeat(60) { synth.play(run.tick(true), run.score.mix); synth.render(buf, 44100 / 3); assertTrue(buf.all { it.isFinite() && kotlin.math.abs(it) <= 1f }) }
     }
 
-    @Test fun `a splitter sounds once a round`() {
-        val r = Run(ninths, levelNamed("Ninths"))
+    @Test fun `a splitter sounds once a round, when asked`() {
+        val r = Run(ninths, levelNamed("Ninths")).also { it.score.recipe = Recipe(splitEvery = false) }
         repeat(200) { r.tick(true) }
         var rounds = 0; var heard = 0
         repeat(90) {
@@ -236,6 +236,59 @@ class SoundTest {
         }
         assertTrue(rounds > 0)
         assertEquals(rounds, heard)
+    }
+
+    /** Brett's build: two machines, one inside the other's reach, and the settings that hid most of its splitters. */
+    private val machines = "IB,../#c4fba3.0,#750a6e.3/CB7,TL;#c4fba3=..,IB,../RB,ST7,LB/TR,CB7,ST5;#750a6e=..,IB,../..,CB7,BL/CL7,ST7,BT/RT,ST7,LT"
+
+    @Test fun `every marble crossing out of a splitter sounds, accents only make beats louder, at any marble speed`() {
+        for (speeds in listOf(null, com.schwii.divvyrune.engine.SpeedRule(1, -1, 16, 16))) {
+            val run = Run(machines, levelNamed("Quarter back"))
+            val sim = Sim(run.graph, run.level, speeds)
+            val cycles = CycleFinder(sim).also { it.observe() }
+            run.score.recipe = Recipe(buildUp = false, accents = true, accentGain = 2f, ensemble = false, settle = false)
+            var crossed = 0; var heard = 0
+            repeat(300) {
+                sim.step(); cycles.observe()
+                val notes = run.score.tick(sim, run.graph, run.level, cycles.cycle, 1, 17, { true }, wire = false, tickSeconds = 1 / 3f)
+                notes.forEach { assertTrue(it.gain > 0f) }
+                val out = sim.crossings.filter { sim.n[it.from].kind == com.schwii.divvyrune.engine.Kind.SPLIT }
+                crossed += out.size
+                heard += out.count { c -> run.score.flashes.any { it.marble == c.id && it.role == Role.SPLIT } }
+            }
+            assertTrue(crossed > 300)
+            assertEquals("speeds $speeds", crossed, heard)
+        }
+    }
+
+    @Test fun `sounds and flashes come as the marble crosses the edge, halfway through its move`() {
+        val run = Run(ninths, levelNamed("Ninths")).also { it.score.recipe = Recipe(buildUp = false, humanize = 0f, strum = 0f, parts = Recipe.PARTS + listOf(Role.PAD, Role.BLOOM).associateWith { r -> Recipe.PARTS.getValue(r).copy(on = false) }) }
+        repeat(100) {
+            val notes = run.tick(true)
+            notes.forEach { assertEquals(0.5f / 3f, it.delay, 1e-4f) }
+            run.score.flashes.forEach { assertEquals(0.5f / 3f, it.delay, 1e-4f) }
+        }
+    }
+
+    @Test fun `entering and leaving splitters, convergers, bridges and machines each sound when on`() {
+        val more = listOf(Role.SPLIT_IN, Role.JOIN_OUT, Role.BRIDGE_IN, Role.BRIDGE_OUT, Role.MACHINE_IN, Role.MACHINE_OUT)
+        val heard = HashMap<Role, Int>()
+        for ((code, name) in listOf(ninths to "Ninths", machines to "Quarter back")) {
+            val run = Run(code, levelNamed(name))
+            run.score.recipe = Recipe(buildUp = false, parts = Recipe.PARTS + more.associateWith { Recipe.PARTS.getValue(it).copy(on = true) })
+            repeat(200) { run.tick(true); run.score.flashes.filter { it.marble >= 0 }.forEach { heard.merge(it.role, 1, Int::plus) } }
+        }
+        for (r in more) assertTrue("$r in $heard", (heard[r] ?: 0) > 0)
+        // a machine's sides: one marble enters per marble the build's input sends, and as many leave
+        val run = Run(machines, levelNamed("Quarter back"))
+        run.score.recipe = Recipe(buildUp = false, parts = Recipe.PARTS + more.associateWith { Recipe.PARTS.getValue(it).copy(on = true) })
+        var ins = 0; var crossings = 0
+        repeat(200) {
+            run.tick(true)
+            crossings += run.sim.crossings.count { run.graph.nodes[it.to].inPort != com.schwii.divvyrune.engine.NONE }
+            ins += run.score.flashes.count { it.marble >= 0 && it.role == Role.MACHINE_IN }
+        }
+        assertEquals(crossings, ins)
     }
 
     @Test fun `the rune comes from the build`() {

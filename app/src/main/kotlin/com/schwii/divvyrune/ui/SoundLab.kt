@@ -75,12 +75,18 @@ import kotlin.math.sin
 
 /** What each sound is called in the lab, and when it plays. */
 private val ROLE_NAMES = mapOf(
-    Role.APPEAR to ("Marble appears" to "An input sends a marble in"),
-    Role.SPLIT to ("Splitter passes" to "A marble leaves a splitter, at its new pitch"),
-    Role.FLIP to ("Splitter flips" to "A splitter's turn moves on to its next exit"),
-    Role.JOIN to ("Converger joins" to "A marble enters a converger"),
+    Role.APPEAR to ("Input leave" to "A marble leaves its input"),
+    Role.SPLIT_IN to ("Splitter enter" to "A marble enters a splitter"),
+    Role.SPLIT to ("Splitter leave" to "A marble leaves a splitter, at its new pitch"),
+    Role.FLIP to ("Splitter flips" to "A splitter's turn moves on to its next exit, as a marble leaves"),
+    Role.JOIN to ("Converger enter" to "A marble enters a converger"),
+    Role.JOIN_OUT to ("Converger leave" to "A marble leaves a converger"),
+    Role.BRIDGE_IN to ("Bridge enter" to "A marble enters a bridge's lane"),
+    Role.BRIDGE_OUT to ("Bridge leave" to "A marble leaves a bridge's lane"),
+    Role.MACHINE_IN to ("Machine enter" to "A marble enters a machine through its side"),
+    Role.MACHINE_OUT to ("Machine leave" to "A marble leaves a machine through its side"),
     Role.STACK to ("Marbles meet" to "Marbles from different cells meet in one: a strum, a note each"),
-    Role.VANISH to ("Marble leaves" to "A marble leaves the build"),
+    Role.VANISH to ("Way out" to "A marble leaves the build"),
     Role.PAD to ("Chord pad" to "The chord, held softly under each bar (with exit chords); ring is the longest it holds"),
     Role.BLOOM to ("Solved bells" to "Four bells up the chord when every way out comes right"),
     Role.BEAT to ("Mark the loop" to "A low note on the first step of every loop; ring is the longest it holds"),
@@ -155,6 +161,51 @@ internal fun ColumnScope.SoundLabSheet(game: Game) {
     )
     Toggle("Phone speaker preview", "Cuts what a phone's speaker can't play (under ~200 Hz), to hear it on headphones", game.phonePreview) { game.previewPhone(it) }
 
+    Tabs(LAB_TABS, game.labTab) { game.labTab = it }
+    when (game.labTab) {
+        0 -> SoundsTab(game, r)
+        1 -> HarmonyTab(game, r)
+        2 -> RhythmTab(game, r)
+        3 -> MixTab(game, r)
+        4 -> RunesTab(game, r)
+        else -> ExperimentsTab(game, r)
+    }
+
+    Buttons { SheetButton("Close") { game.closeSheet() } }
+}
+
+/** The lab's tabs, so each kind of setting is a tap away. */
+private val LAB_TABS = listOf("Sounds", "Harmony", "Rhythm", "Mix", "Runes", "Experiments")
+
+@Composable
+private fun Tabs(names: List<String>, at: Int, pick: (Int) -> Unit) {
+    FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        names.forEachIndexed { i, name ->
+            val on = i == at
+            Box(Modifier.heightIn(min = 36.dp).background(if (on) Ink else Raise, RoundedCornerShape(18.dp)).clickable { pick(i) }
+                .semantics { role = A11yRole.Tab; contentDescription = name + if (on) ", selected" else "" }
+                .padding(horizontal = 14.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+                Text(name, style = Body, color = if (on) Page else Ink, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.SoundsTab(game: Game, r: Recipe) {
+    Section("Marbles")
+    Label("Each sounds as the marble crosses the edge into or out of the piece.")
+    for (role in listOf(Role.APPEAR, Role.SPLIT_IN, Role.SPLIT, Role.FLIP, Role.JOIN, Role.JOIN_OUT, Role.BRIDGE_IN, Role.BRIDGE_OUT,
+        Role.MACHINE_IN, Role.MACHINE_OUT, Role.VANISH)) SoundCard(game, r, role)
+    Section("Piles")
+    for (role in listOf(Role.STACK, Role.GROW, Role.SCATTER, Role.CARRY)) SoundCard(game, r, role)
+    Section("The build")
+    for (role in listOf(Role.PAD, Role.BEAT, Role.RIGHT, Role.BLOOM, Role.FOUND)) SoundCard(game, r, role)
+}
+
+@Composable
+private fun ColumnScope.HarmonyTab(game: Game, r: Recipe) {
+    fun set(v: Recipe) = game.tune(v)
     Section("Harmony")
     Toggle("Exit chords", "Each way out owns a chord; off: plain scales, one before solving and one after", r.exitChords) { set(r.copy(exitChords = it)) }
     Toggle("Key walk", "Each level moves the key round the circle of fifths", r.keyWalk) { set(r.copy(keyWalk = it)) }
@@ -184,18 +235,21 @@ internal fun ColumnScope.SoundLabSheet(game: Game) {
         Knob(game, "Input spacing", r.inputSpacing.toFloat(), 0f..6f, "${r.inputSpacing}", steps = 5) { r.copy(inputSpacing = it.roundToInt()) }
     }
 
+}
+
+@Composable
+private fun ColumnScope.RhythmTab(game: Game, r: Recipe) {
+    fun set(v: Recipe) = game.tune(v)
     Section("Rhythm")
     Toggle("Splitters sound every marble", "Off: once a round, as the turn wraps", r.splitEvery) { set(r.copy(splitEvery = it)) }
     Toggle("Convergers sound every marble", "Off: only marbles from the first input", r.joinEvery) { set(r.copy(joinEvery = it)) }
-    Toggle("Loop accents", "Accents spread evenly through the loop; off-beats play softer", r.accents) { set(r.copy(accents = it)) }
+    Toggle("Loop accents", "Accents spread evenly through the loop play louder; nothing goes quiet", r.accents) { set(r.copy(accents = it)) }
     Toggle("Build up", "Sounds come in one at a time as a build starts; a marble leaving always sounds", r.buildUp) { set(r.copy(buildUp = it)) }
     Toggle("Settle, then open", "Darker and quieter while the build settles", r.settle) { set(r.copy(settle = it)) }
     Toggle("Long paths ring", "A marble that has come a long way rings longer", r.pathRing) { set(r.copy(pathRing = it)) }
     Knobs {
         Knob(game, "Tempo", r.tempo, 1f..8f, String.format(Locale.ROOT, "%.1f/s", r.tempo)) { r.copy(tempo = it) }
-        Knob(game, "Accent", r.accentGain, 0f..2f, pct(r.accentGain)) { r.copy(accentGain = it) }
-        Knob(game, "Off-beat", r.offbeatGain, 0f..2f, pct(r.offbeatGain)) { r.copy(offbeatGain = it) }
-        Knob(game, "Ghost notes", r.ghost, 0f..1f, pct(r.ghost)) { r.copy(ghost = it) }
+        Knob(game, "Accent", r.accentGain, 1f..3f, pct(r.accentGain)) { r.copy(accentGain = it) }
         Knob(game, "Velocity spread", r.velocity, 0f..0.5f, "±${pct(r.velocity)}") { r.copy(velocity = it) }
         Knob(game, "Repeats louder", r.repeatBoost, 0f..1f, pct(r.repeatBoost)) { r.copy(repeatBoost = it) }
         Knob(game, "Pile strum", r.strum, 0f..0.12f, ms(r.strum)) { r.copy(strum = it) }
@@ -204,20 +258,16 @@ internal fun ColumnScope.SoundLabSheet(game: Game) {
         Knob(game, "Settling brightness", r.settleOpen, 0.05f..1f, pct(r.settleOpen)) { r.copy(settleOpen = it) }
     }
 
-    Section("Marbles")
-    for (role in listOf(Role.APPEAR, Role.SPLIT, Role.FLIP, Role.JOIN, Role.VANISH)) SoundCard(game, r, role)
-    Section("Piles")
-    for (role in listOf(Role.STACK, Role.GROW, Role.SCATTER, Role.CARRY)) SoundCard(game, r, role)
-    Section("The build")
-    for (role in listOf(Role.PAD, Role.BEAT, Role.RIGHT, Role.BLOOM, Role.FOUND)) SoundCard(game, r, role)
+}
 
+@Composable
+private fun ColumnScope.MixTab(game: Game, r: Recipe) {
+    fun set(v: Recipe) = game.tune(v)
     Section("Ensemble")
     Toggle("Rune voices", "More voices double splits, joins and inputs, each fading in and out on its own rune", r.ensemble) { set(r.copy(ensemble = it)) }
     Toggle("Glassy in wireframe", "The wireframe look swaps wooden instruments for glassy ones", r.wireSkin) { set(r.copy(wireSkin = it)) }
     Knobs {
         Knob(game, "Rune voices", r.ensembleVol, 0f..1.5f, pct(r.ensembleVol)) { r.copy(ensembleVol = it) }
-        Knob(game, "Sounds per tick", r.maxVoices.toFloat(), 1f..40f, "${r.maxVoices}", steps = 38) { r.copy(maxVoices = it.roundToInt()) }
-        Knob(game, "Breathes with swell", r.voiceBreath, 0f..0.5f, "±${pct(r.voiceBreath)}") { r.copy(voiceBreath = it) }
         Knob(game, "Notes ringing", r.synthVoices.toFloat(), 8f..128f, "${r.synthVoices}", steps = 29) { r.copy(synthVoices = it.roundToInt()) }
     }
 
@@ -243,6 +293,21 @@ internal fun ColumnScope.SoundLabSheet(game: Game) {
         Knob(game, "Flange feedback", r.flangeFeedback, 0f..0.9f, pct(r.flangeFeedback)) { r.copy(flangeFeedback = it) }
     }
 
+    Section("Small speakers")
+    Knobs {
+        Knob(game, "Low lift", r.lift, 0f..1f, pct(r.lift)) { r.copy(lift = it) }
+        Knob(game, "Drive", r.drive, 0f..1f, pct(r.drive)) { r.copy(drive = it) }
+        Knob(game, "Crush", r.crush, 0f..1f, if (r.crush <= 0f) "off" else "${(16 - 13 * r.crush).roundToInt()} bit") { r.copy(crush = it) }
+        Knob(game, "Floor", r.floor, 0f..400f, if (r.floor < 1f) "off" else hz(r.floor)) { r.copy(floor = it) }
+        Knob(game, "Compressor", r.compress, 0.02f..1f, pct(r.compress)) { r.copy(compress = it) }
+        Knob(game, "Makeup", r.makeup, 0.5f..4f, String.format(Locale.ROOT, "×%.1f", r.makeup)) { r.copy(makeup = it) }
+        Knob(game, "Low cut", r.lowCut, 10f..300f, hz(r.lowCut)) { r.copy(lowCut = it) }
+    }
+}
+
+@Composable
+private fun ColumnScope.ExperimentsTab(game: Game, r: Recipe) {
+    fun set(v: Recipe) = game.tune(v)
     Section("Experiments")
     Label("Ideas to try; not in the game's own sound or look yet.")
     Select("Pile pitch", PilePitch.entries.map { it.name.lowercase() }, r.pilePitch.ordinal) { set(r.copy(pilePitch = PilePitch.entries[it])) }
@@ -271,6 +336,10 @@ internal fun ColumnScope.SoundLabSheet(game: Game) {
         Knob(game, "Fastest", r.fastest.toFloat(), 2f..16f, "×${r.fastest}", steps = 13) { r.copy(fastest = it.roundToInt()) }
     }
 
+}
+
+@Composable
+private fun ColumnScope.RunesTab(game: Game, r: Recipe) {
     Section("Runes")
     Label("The tides behind the sound: how far they swing, how slowly, and how much each one moves.")
     Knobs {
@@ -283,19 +352,6 @@ internal fun ColumnScope.SoundLabSheet(game: Game) {
         Knob(game, "Flange speed", r.flangeSpeed, 0.1f..4f, String.format(Locale.ROOT, "×%.1f", r.flangeSpeed)) { r.copy(flangeSpeed = it) }
         Knob(game, "Echo rune", r.echoTide, 0f..0.5f, "±${pct(r.echoTide)}") { r.copy(echoTide = it) }
     }
-
-    Section("Small speakers")
-    Knobs {
-        Knob(game, "Low lift", r.lift, 0f..1f, pct(r.lift)) { r.copy(lift = it) }
-        Knob(game, "Drive", r.drive, 0f..1f, pct(r.drive)) { r.copy(drive = it) }
-        Knob(game, "Crush", r.crush, 0f..1f, if (r.crush <= 0f) "off" else "${(16 - 13 * r.crush).roundToInt()} bit") { r.copy(crush = it) }
-        Knob(game, "Floor", r.floor, 0f..400f, if (r.floor < 1f) "off" else hz(r.floor)) { r.copy(floor = it) }
-        Knob(game, "Compressor", r.compress, 0.02f..1f, pct(r.compress)) { r.copy(compress = it) }
-        Knob(game, "Makeup", r.makeup, 0.5f..4f, String.format(Locale.ROOT, "×%.1f", r.makeup)) { r.copy(makeup = it) }
-        Knob(game, "Low cut", r.lowCut, 10f..300f, hz(r.lowCut)) { r.copy(lowCut = it) }
-    }
-
-    Buttons { SheetButton("Close") { game.closeSheet() } }
 }
 
 /** One sound's settings: on or off, hear it, its instrument and pitch source, its volume, octave and ring. */

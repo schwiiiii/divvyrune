@@ -62,11 +62,20 @@ class SimNode(val kind: Kind, val id: Int, val succ: List<Int>, val pred: List<I
     var most = 0
 }
 
+private val HALF = Q.of(1, 2)
+
 /** Marble [id] moved from node [from] to node [to] this tick, setting off [at] of the way through it (with a [SpeedRule]). */
 class Hop(val id: Int, val from: Int, val to: Int, val at: Float = 0f)
 
 /** A marble leaving the build this tick, for the fade-out animation. */
 class Ghost(val id: Int, val from: Int, val to: Int, val item: Item?, val at: Float = 0f)
+
+/**
+ * Marble [id] crossing from node [from]'s cell into node [to]'s this tick, [at] of the way through it: the moment it
+ * leaves one piece and enters the next (halfway between their centres, where the drawn marble passes the edge).
+ * [item] is null for a marble that went straight from an input to a way out.
+ */
+class Cross(val id: Int, val from: Int, val to: Int, val at: Float, val item: Item?)
 
 /** Counters a measuring window is taken from: [emittedBy] per input, [sunk] per node. */
 class Snapshot(val tick: Int, val emitted: Int, val sunk: IntArray, val emittedBy: IntArray = IntArray(0))
@@ -93,6 +102,8 @@ class Sim(g: Graph, val rates: List<Frac>, val speeds: SpeedRule? = null) {
     var ghosts = listOf<Ghost>()
     /** This tick: marbles that moved from one node to the next, marbles appearing from an input included. */
     val hops = ArrayList<Hop>()
+    /** This tick: marbles crossing from one cell into the next, in time order (ties in board order). */
+    val crossings = ArrayList<Cross>()
     /** Per input (by input number): marbles sent. */
     val emittedBy = IntArray(maxOf(rates.size, (srcs.maxOfOrNull { n[it].id } ?: -1) + 1))
     /** The most marbles one cell has held. */
@@ -112,7 +123,7 @@ class Sim(g: Graph, val rates: List<Frac>, val speeds: SpeedRule? = null) {
         val r = speeds
         if (r != null && r.on) { speedStep(r); return }
         val tk = ++tick
-        hops.clear()
+        hops.clear(); crossings.clear()
         val gh = ArrayList<Ghost>()
         // where every marble goes: a splitter deals in turns, everything else has one way on
         val moves = ArrayList<Pair<Item, Int>>()
@@ -126,6 +137,7 @@ class Sim(g: Graph, val rates: List<Frac>, val speeds: SpeedRule? = null) {
             it.steps++
             val m = n[j]
             m.pass++
+            crossings += Cross(it.id, it.pf, j, 0.5f, it)
             if (m.kind == Kind.OUT) { gh += Ghost(it.id, it.pf, j, it); m.sunk++ }
             else { m.items += it; hops += Hop(it.id, it.pf, j) }
         }
@@ -137,8 +149,8 @@ class Sim(g: Graph, val rates: List<Frac>, val speeds: SpeedRule? = null) {
             val m = n[j]
             emitted++; emittedBy[k]++; m.pass++
             val id = nextId++
-            if (m.kind == Kind.OUT) { m.sunk++; gh += Ghost(id, si, j, null) }
-            else { m.items += Item(id, si, tk).also { it.src = k; it.steps = 1 }; hops += Hop(id, si, j) }
+            if (m.kind == Kind.OUT) { m.sunk++; gh += Ghost(id, si, j, null); crossings += Cross(id, si, j, 0.5f, null) }
+            else { val it = Item(id, si, tk).also { it.src = k; it.steps = 1 }; m.items += it; hops += Hop(id, si, j); crossings += Cross(id, si, j, 0.5f, it) }
         }
         ghosts = gh
         for (s in n) { if (s.items.size > s.most) s.most = s.items.size; if (s.items.size > deepest) deepest = s.items.size }
@@ -151,12 +163,16 @@ class Sim(g: Graph, val rates: List<Frac>, val speeds: SpeedRule? = null) {
      */
     private fun speedStep(r: SpeedRule) {
         val tk = ++tick
-        hops.clear(); gone.clear()
+        hops.clear(); gone.clear(); crossings.clear()
         val gh = ArrayList<Ghost>()
+        val cross = ArrayList<Pair<Q, Cross>>()
+        // passing the edge between [from] and its next cell at [t], if that's within this tick
+        fun edge(it: Item, from: Int, t: Q) { if (t <= Q.ONE) cross += t to Cross(it.id, from, it.next, t.toDouble().toFloat(), it) }
         fun setOff(it: Item, from: Int, t: Q) {
             val to = it.next
             if (n[to].kind == Kind.OUT) gh += Ghost(it.id, from, to, it, t.toDouble().toFloat())
             else hops += Hop(it.id, from, to, t.toDouble().toFloat())
+            edge(it, from, t + HALF / it.speed)
         }
         for (si in srcs) {
             val sn = n[si]
@@ -174,6 +190,7 @@ class Sim(g: Graph, val rates: List<Frac>, val speeds: SpeedRule? = null) {
                 it.track.clear(); it.track += Seg(0f, it.prev, i, it.next, it.f.toDouble().toFloat(), it.speed.toDouble().toFloat())
                 if (it.next < 0) continue
                 if (it.f.isZero) setOff(it, i, Q.ZERO)
+                else if (it.f < HALF) edge(it, i, (HALF - it.f) / it.speed)
                 queue += Ev((Q.ONE - it.f) / it.speed, i, seq++, it)
             }
         }
@@ -214,6 +231,7 @@ class Sim(g: Graph, val rates: List<Frac>, val speeds: SpeedRule? = null) {
             list.sortedWith(compareBy({ it.first }, { it.second })).forEachIndexed { r, (_, _, it) -> it.then = m.succ[(m.rr + r) % m.succ.size] }
         }
         ghosts = gh
+        cross.sortedWith(compareBy({ it.first }, { it.second.from })).mapTo(crossings) { it.second }
         for (s in n) { if (s.items.size > s.most) s.most = s.items.size; if (s.items.size > deepest) deepest = s.items.size }
     }
 
