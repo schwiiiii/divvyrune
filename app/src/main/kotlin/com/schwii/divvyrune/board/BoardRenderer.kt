@@ -417,7 +417,7 @@ private const val PULSE_MS = 350f
 private const val MARBLE_PULSE_MS = 650f
 
 /** A drop of [volume] (1: a whole input's flow) as a scale on a marble's size: volume to the [power], kept visible and within its cell. */
-private fun drop(volume: Float, power: Float) = Math.pow(volume.toDouble(), power.toDouble()).toFloat().coerceIn(0.25f, 2.6f)
+private fun drop(volume: Float, power: Float) = Math.pow(volume.toDouble(), power.toDouble()).toFloat().coerceIn(0.4f, 2.6f)
 
 /** How far apart marbles sharing a route string out, as a share of a cell's route. */
 private const val PILE_GAP = 0.2f

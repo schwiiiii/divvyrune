@@ -116,22 +116,6 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
     var viewW = 0f; private set
     var viewH = 0f; private set
 
-    init { rebuild() }
-
-    fun setBuild(level: Level, tiles: Tiles) { this.level = level; this.tiles = tiles; checking = false; rebuild() }
-
-    fun rebuild() {
-        graph = buildGraph(tiles, level, lib)
-        sol = solve(graph, level)
-        restartSim()
-        exitsRight = sol.ok && graph.errCount == 0 && graph.exits.isNotEmpty() && outNode.all { it >= 0 } &&
-            graph.exits.all { exitTag(it).second != ExitTone.BAD }
-        version++
-    }
-
-    /** Watches the live simulation for its loop, so steps can be counted from the loop's start. */
-    lateinit var cycles: CycleFinder; private set
-
     /** The sound's tuning, for the sound lab's experiments that change the look (pace, piles as one ball). */
     var recipe = com.schwii.divvyrune.sound.Recipe()
 
@@ -193,6 +177,22 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
         val kd = 1 - kotlin.math.exp(-2 * ticks)
         for ((id, t) in dropTarget) { val v = dropShown[id] ?: t; dropShown[id] = v + (t - v) * kd }
     }
+
+    init { rebuild() }
+
+    fun setBuild(level: Level, tiles: Tiles) { this.level = level; this.tiles = tiles; checking = false; rebuild() }
+
+    fun rebuild() {
+        graph = buildGraph(tiles, level, lib)
+        sol = solve(graph, level)
+        restartSim()
+        exitsRight = sol.ok && graph.errCount == 0 && graph.exits.isNotEmpty() && outNode.all { it >= 0 } &&
+            graph.exits.all { exitTag(it).second != ExitTone.BAD }
+        version++
+    }
+
+    /** Watches the live simulation for its loop, so steps can be counted from the loop's start. */
+    lateinit var cycles: CycleFinder; private set
 
     private fun restartSim() {
         lagTarget.clear(); lagShown.clear(); dropTarget.clear(); dropShown.clear()
