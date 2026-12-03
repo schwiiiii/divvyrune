@@ -153,9 +153,20 @@ class WirePainter : Painter() {
     override fun ripple(c: Canvas, x: Float, y: Float, z: Float, t: Float, color: Int, alpha: Float) =
         rings(c, x, y, 3.4f * unit, 3.4f * unit * 4.5f, t, color, alpha, 1.4f * unit)
 
-    override fun marble(c: Canvas, x: Float, y: Float, z: Float, alpha: Float, grow: Float, warm: Float) {
+    override fun marble(c: Canvas, x: Float, y: Float, z: Float, alpha: Float, grow: Float, warm: Float, hue: Float) {
         fun mix(p: Int, q: Int) = (p + (q - p) * warm).toInt()
-        fill.color = rgba(mix(191, 255), mix(233, 200), mix(255, 120), alpha.toDouble())
+        fill.color = if (hue >= 0f) hsv(hue, 0.45f, 1f, alpha) else rgba(mix(191, 255), mix(233, 200), mix(255, 120), alpha.toDouble())
         c.drawCircle(x, y, 3.4f * unit * grow, fill)   // the same size on screen at every zoom, like the lines
+    }
+
+    override fun marbleColor(hue: Float): Int = if (hue >= 0f) hsv(hue, 0.45f, 1f, 1f) else rgba(191, 233, 255, 1.0)
+
+    private val trailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.BUTT }
+
+    override fun trail(c: Canvas, x0: Float, y0: Float, x1: Float, y1: Float, z: Float, color: Int, alpha: Float, w: Float) {
+        trailPaint.color = color
+        trailPaint.alpha = (alpha.coerceIn(0f, 1f) * 255).toInt()
+        trailPaint.strokeWidth = 3.4f * unit * 1.4f * w
+        c.drawLine(x0, y0, x1, y1, trailPaint)
     }
 }

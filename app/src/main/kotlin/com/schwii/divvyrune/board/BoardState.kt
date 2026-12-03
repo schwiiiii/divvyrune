@@ -131,6 +131,32 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
     /** Whether marbles move at their own speeds now (live play with the speed experiment on). */
     val speeding get() = sim.speeds?.on == true
 
+    /** The scale degree a marble carries (from the sound), for bindings. */
+    var pitchOf: (Int) -> Int? = { null }
+
+    /**
+     * Where marble [it] (travelling in a pile of [pile]) stands on [a], from 0 (least) to 1 (most): speed and pile on
+     * a log scale (speed between the slowest and fastest the lab allows, pile from 1 to 16), pitch across the lowest to
+     * highest degree, path over 40 cells, input by number, its own a value spread evenly by its number. FIXED is 1.
+     */
+    fun attr(a: com.schwii.divvyrune.sound.Attr, it: com.schwii.divvyrune.engine.Item?, pile: Int = 1): Float {
+        if (it == null) return if (a == com.schwii.divvyrune.sound.Attr.FIXED) 1f else 0f
+        val r = recipe
+        val t = when (a) {
+            com.schwii.divvyrune.sound.Attr.FIXED -> 1.0
+            com.schwii.divvyrune.sound.Attr.SPEED -> {
+                val lo = -kotlin.math.ln(r.slowest.toDouble()); val hi = kotlin.math.ln(r.fastest.toDouble())
+                (kotlin.math.ln(it.speed.toDouble()) - lo) / (hi - lo)
+            }
+            com.schwii.divvyrune.sound.Attr.PILE -> kotlin.math.log2(pile.toDouble()) / 4
+            com.schwii.divvyrune.sound.Attr.PITCH -> pitchOf(it.id)?.let { d -> (d - r.low).toDouble() / (r.high - r.low).coerceAtLeast(1) } ?: 0.5
+            com.schwii.divvyrune.sound.Attr.PATH -> it.steps / 40.0
+            com.schwii.divvyrune.sound.Attr.INPUT -> if (level.inputs.size <= 1) 0.0 else it.src.toDouble() / (level.inputs.size - 1)
+            com.schwii.divvyrune.sound.Attr.OWN -> (it.id * 0.6180339887).let { x -> x - kotlin.math.floor(x) }
+        }
+        return t.toFloat().coerceIn(0f, 1f)
+    }
+
     init { rebuild() }
 
     fun setBuild(level: Level, tiles: Tiles) { this.level = level; this.tiles = tiles; checking = false; rebuild() }

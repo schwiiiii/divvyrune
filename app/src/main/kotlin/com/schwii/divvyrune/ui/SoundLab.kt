@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.schwii.divvyrune.game.Game
+import com.schwii.divvyrune.sound.Attr
 import com.schwii.divvyrune.sound.Inst
 import com.schwii.divvyrune.sound.Part
 import com.schwii.divvyrune.sound.PilePitch
@@ -104,6 +105,12 @@ private val PILE_NOTES = mapOf(
     PilePitch.SUM to "One note: their pitches added up, held to the chord. Louder the bigger the pile.",
     PilePitch.MOD to "One note: that sum folded into the first octave, held to the chord.",
     PilePitch.SIZE to "One note: the lowest, up a chord note per marble past the first. Bigger piles ring higher.",
+)
+
+private val ATTRS = Attr.entries
+private val ATTR_NAMES = mapOf(
+    Attr.FIXED to "nothing", Attr.SPEED to "speed", Attr.PILE to "pile size", Attr.PITCH to "pitch",
+    Attr.PATH to "path (cells come)", Attr.INPUT to "input", Attr.OWN to "its own",
 )
 
 private val SPEED_NAMES = listOf("same speed", "slow down", "speed up")
@@ -242,6 +249,13 @@ internal fun ColumnScope.SoundLabSheet(game: Game) {
     Label("When several marbles in one cell sound together (leaving a splitter or the build, meeting, joining, scattering). " + PILE_NOTES.getValue(r.pilePitch))
     Toggle("Piles as one drop", "Marbles rolling together are drawn as one drop, as wide as the cube root of how many it holds (8 marbles: twice as wide)", r.pileBall) { set(r.copy(pileBall = it)) }
     Toggle("Piles warm with size", "With one drop: sea glass turning amber as the pile reaches 16", r.pileTint) { set(r.copy(pileTint = it)) }
+    Select("Drop size follows", ATTRS.map { if (it == Attr.FIXED) "nothing (one marble's size)" else if (it == Attr.PILE) "pile (cube root)" else ATTR_NAMES.getValue(it) }, r.dropBy.ordinal) { set(r.copy(dropBy = Attr.entries[it])) }
+    Toggle("Splitter highlight", "The splitter shows where its next marble goes; off: plain splitters, so trails and colours show the way", r.splitterHighlight) { set(r.copy(splitterHighlight = it)) }
+    SideBySide(
+        { m -> Select("Marble colour", ATTRS.map { if (it == Attr.FIXED) "glass" else ATTR_NAMES.getValue(it) }, r.colourBy.ordinal, m) { set(r.copy(colourBy = Attr.entries[it])) } },
+        { m -> Select("Trail length follows", ATTRS.map { if (it == Attr.FIXED) "nothing (longest)" else ATTR_NAMES.getValue(it) }, r.trailBy.ordinal, m) { set(r.copy(trailBy = Attr.entries[it])) } },
+    )
+    Label("Colour and trail length can follow a marble's speed, pile, pitch, path (cells come), input or its own value, from least to most: colour round the wheel from the start hue, trails from shortest to longest.")
     SideBySide(
         { m -> Select("Splitters", SPEED_NAMES, r.speedSplit.ordinal, m) { set(r.copy(speedSplit = Speed.entries[it])) } },
         { m -> Select("Convergers", SPEED_NAMES, r.speedJoin.ordinal, m) { set(r.copy(speedJoin = Speed.entries[it])) } },
@@ -249,6 +263,10 @@ internal fun ColumnScope.SoundLabSheet(game: Game) {
     Label("Marble speed: leaving a splitter or converger a marble goes slower (× 1/ways) or faster (× ways), multiplying along its path; it really moves that many cells a tick. Live play only: Check keeps one cell a tick.")
     Knobs {
         Knob(game, "Largest drop", r.pileMax, 1f..4f, String.format(Locale.ROOT, "×%.1f", r.pileMax)) { r.copy(pileMax = it) }
+        Knob(game, "Start hue", r.hueStart, 0f..360f, "${r.hueStart.roundToInt()}°") { r.copy(hueStart = it) }
+        Knob(game, "Hue range", r.hueSpan, 0f..360f, "${r.hueSpan.roundToInt()}°") { r.copy(hueSpan = it) }
+        Knob(game, "Shortest trail", r.trailShort, 0f..4f, String.format(Locale.ROOT, "%.1f cells", r.trailShort)) { r.copy(trailShort = it) }
+        Knob(game, "Longest trail", r.trailLong, 0f..4f, String.format(Locale.ROOT, "%.1f cells", r.trailLong)) { r.copy(trailLong = it) }
         Knob(game, "Slowest", r.slowest.toFloat(), 2f..16f, "1/${r.slowest}", steps = 13) { r.copy(slowest = it.roundToInt()) }
         Knob(game, "Fastest", r.fastest.toFloat(), 2f..16f, "×${r.fastest}", steps = 13) { r.copy(fastest = it.roundToInt()) }
     }

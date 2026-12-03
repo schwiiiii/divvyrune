@@ -40,6 +40,11 @@ First release.
   live play only), piles drawn as one drop as wide as the cube root of its marbles (up to a size you set) that warms
   with its size, and new ways to pitch a pile (strummed, up the chord, or one note from its sum, its sum folded into
   an octave, or its size).
+- Marbles in a pile heading into a splitter are drawn going the way they'll be dealt, and the splitter's flipper moves
+  once per pile instead of flicking between branches.
+- More sound lab experiments: fading trails behind the marbles, marble colours, and a switch for the splitter's
+  highlight. A marble's colour, its trail's length and a drop's size can each follow its speed, pile size, pitch,
+  how far it has come, its input or a value of its own.
 - When the flange rune swells and the sound starts to warble, the board ripples gently with it, its lines unbroken.
 - Runes: lit runes turn as the build plays; tap one to hold it where it is (it dims) and hear what it moves. Held
   runes stay held on that level.

@@ -110,6 +110,7 @@ class Game(
         score.setHolds(saves.runes(level.name))
         score.onHolds = { saves.putRunes(level.name, it) }
         board.onLiveTick = { tickSound() }
+        board.pitchOf = { score.pitchOf(it) }
     }
 
     // ---------- the sound lab ----------
