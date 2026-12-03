@@ -51,6 +51,12 @@ First release.
 - Every sound that's on plays: no cap on sounds a tick, splitters and convergers sound for every marble, and loop
   accents (now off to start) only make beats louder, never silence the rest.
 - The sound lab has tabs: Sounds, Harmony, Rhythm, Mix, Runes and Experiments.
+- Sounds go out early by the delay your phone reports for its speaker or Bluetooth headphones, so they land as the
+  marble crosses; a sound lab knob nudges it for phones that report it wrong.
+- Each sound picks what it shows: the piece pulsing, a ripple, a glow, a shockwave, glass shards, paint splatter or
+  sparks, flying the way the marble was going and as fast. Ways out shatter into glass to start. The lab sets their
+  colour (the sound's, the marble's or white) and what their size follows.
+- The sound lab's phone speaker preview is gone: the lab plays on the phone itself.
 - When the flange rune swells and the sound starts to warble, the board ripples gently with it, its lines unbroken.
 - Runes: lit runes turn as the build plays; tap one to hold it where it is (it dims) and hear what it moves. Held
   runes stay held on that level.

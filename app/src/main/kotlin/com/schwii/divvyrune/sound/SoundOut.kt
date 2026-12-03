@@ -3,6 +3,7 @@ package com.schwii.divvyrune.sound
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioTimestamp
 import android.media.AudioTrack
 
 /**
@@ -41,11 +42,23 @@ class SoundOut {
                 .build()
         }.getOrNull() ?: run { running = false; return }
         val buf = FloatArray(Synth.BLOCK * 2)
+        val ts = AudioTimestamp()
+        var written = 0L
+        var checked = 0L
         try {
             track.play()
             while (running) {
                 synth.render(buf, Synth.BLOCK)
                 track.write(buf, 0, buf.size, AudioTrack.WRITE_BLOCKING)
+                written += Synth.BLOCK
+                // how far behind what's written the speaker (or headphones) is: the buffer, the mixer and Bluetooth,
+                // as the phone reports it; measured a few times a second
+                if (written - checked >= rate / 4 && track.getTimestamp(ts)) {
+                    checked = written
+                    val heard = ts.framePosition + (System.nanoTime() - ts.nanoTime) * rate / 1_000_000_000L
+                    val late = ((written - heard).toFloat() / rate).coerceIn(0f, 1f)
+                    synth.outputDelay = if (synth.outputDelay == 0f) late else synth.outputDelay * 0.8f + late * 0.2f
+                }
             }
         } finally {
             runCatching { track.pause(); track.flush() }

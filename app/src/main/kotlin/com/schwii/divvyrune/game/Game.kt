@@ -29,6 +29,7 @@ import com.schwii.divvyrune.wood.Look
 import com.schwii.divvyrune.sound.Recipe
 import com.schwii.divvyrune.sound.Score
 import com.schwii.divvyrune.sound.SoundOut
+import kotlin.math.roundToInt
 
 /** The sheet over the game, if any. */
 sealed interface Sheet {
@@ -152,8 +153,15 @@ class Game(
     var pretend by mutableStateOf<Boolean?>(null)
 
     /** The sound lab's phone speaker preview: cuts what a phone's speaker can't play. Not kept. */
-    var phonePreview by mutableStateOf(false); private set
-    fun previewPhone(on: Boolean) { phonePreview = on; out?.synth?.phone = on }
+    /**
+     * Sound timing on this device: milliseconds sounds go out earlier than the output delay the phone reports
+     * (negative: later), for outputs that report it wrong. Kept on the device, not part of the tuning.
+     */
+    var soundEarly by mutableStateOf(saves.soundEarly); private set
+    fun setSoundEarly(ms: Int, keep: Boolean = true) { soundEarly = ms; if (keep) saves.soundEarly = ms; out?.synth?.extraDelay = ms / 1000f }
+    /** The output delay the phone reports now (ms), or null without sound. */
+    val outputDelayMs: Int? get() = out?.synth?.let { (it.outputDelay * 1000).roundToInt() }
+
 
     /** Plays [role]'s sound on its own, three notes up the chord. */
     fun hear(role: com.schwii.divvyrune.sound.Role) {
@@ -161,7 +169,7 @@ class Game(
         if (resumed && soundOn) synth.play(score.preview(role, Look.wire), score.mix)
     }
 
-    init { applyRecipe() }
+    init { applyRecipe(); out?.synth?.extraDelay = soundEarly / 1000f }
 
     fun showSoundLab() { if (labUnlocked) sheet = Sheet.SoundLab }
 

@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.schwii.divvyrune.game.Game
 import com.schwii.divvyrune.sound.Attr
+import com.schwii.divvyrune.sound.FlashColour
 import com.schwii.divvyrune.sound.Inst
 import com.schwii.divvyrune.sound.Part
 import com.schwii.divvyrune.sound.PilePitch
@@ -65,6 +66,7 @@ import com.schwii.divvyrune.sound.Role
 import com.schwii.divvyrune.sound.Scale
 import com.schwii.divvyrune.sound.Speed
 import com.schwii.divvyrune.sound.SplitMode
+import com.schwii.divvyrune.sound.Visual
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.ceil
@@ -119,6 +121,11 @@ private val ATTR_NAMES = mapOf(
     Attr.PATH to "path (cells come)", Attr.INPUT to "input", Attr.OWN to "its own",
 )
 
+private val VISUAL_NAMES = mapOf(
+    Visual.PULSE to "piece pulse", Visual.RIPPLE to "ripple", Visual.GLOW to "glow", Visual.RING to "shockwave",
+    Visual.SHARDS to "glass shards", Visual.SPLATTER to "paint splatter", Visual.SPARKS to "sparks",
+)
+
 private val SPEED_NAMES = listOf("same speed", "slow down", "speed up")
 
 private val PITCH_NAMES = mapOf(
@@ -159,7 +166,6 @@ internal fun ColumnScope.SoundLabSheet(game: Game) {
             }
         },
     )
-    Toggle("Phone speaker preview", "Cuts what a phone's speaker can't play (under ~200 Hz), to hear it on headphones", game.phonePreview) { game.previewPhone(it) }
 
     Tabs(LAB_TABS, game.labTab) { game.labTab = it }
     when (game.labTab) {
@@ -193,6 +199,17 @@ private fun Tabs(names: List<String>, at: Int, pick: (Int) -> Unit) {
 
 @Composable
 private fun ColumnScope.SoundsTab(game: Game, r: Recipe) {
+    fun set(v: Recipe) = game.tune(v)
+    Section("What sounds show")
+    Label("Each sound picks what the board shows when it plays (on its card below). Bursts fly the way the marble was going.")
+    SideBySide(
+        { m -> Select("Colour", listOf("the sound's", "the marble's", "white"), r.flashColour.ordinal, m) { set(r.copy(flashColour = FlashColour.entries[it])) } },
+        { m -> Select("Burst size follows", ATTRS.map { if (it == Attr.FIXED) "nothing (largest)" else ATTR_NAMES.getValue(it) }, r.burstBy.ordinal, m) { set(r.copy(burstBy = Attr.entries[it])) } },
+    )
+    Knobs {
+        Knob(game, "Smallest burst", r.burstSmall, 0.2f..2f, String.format(Locale.ROOT, "×%.1f", r.burstSmall)) { r.copy(burstSmall = it) }
+        Knob(game, "Largest burst", r.burstBig, 0.2f..2f, String.format(Locale.ROOT, "×%.1f", r.burstBig)) { r.copy(burstBig = it) }
+    }
     Section("Marbles")
     Label("Each sounds as the marble crosses the edge into or out of the piece.")
     for (role in listOf(Role.APPEAR, Role.SPLIT_IN, Role.SPLIT, Role.FLIP, Role.JOIN, Role.JOIN_OUT, Role.BRIDGE_IN, Role.BRIDGE_OUT,
@@ -263,6 +280,12 @@ private fun ColumnScope.RhythmTab(game: Game, r: Recipe) {
 @Composable
 private fun ColumnScope.MixTab(game: Game, r: Recipe) {
     fun set(v: Recipe) = game.tune(v)
+    Section("Timing")
+    Label("Sounds go out early by the delay this phone reports for its speaker or headphones (now ${game.outputDelayMs?.let { "$it ms" } ?: "unknown, sound off"}), so they land as marbles cross. If they still feel late, turn Earlier up; early, down. Kept on this device, not in Copy settings.")
+    Knobs {
+        Dial("Earlier", game.soundEarly.toFloat(), -200f..400f, "${if (game.soundEarly > 0) "+" else ""}${game.soundEarly} ms", 59,
+            { v, keep -> game.setSoundEarly(v.roundToInt(), keep) }) { game.setSoundEarly(game.soundEarly) }
+    }
     Section("Ensemble")
     Toggle("Rune voices", "More voices double splits, joins and inputs, each fading in and out on its own rune", r.ensemble) { set(r.copy(ensemble = it)) }
     Toggle("Glassy in wireframe", "The wireframe look swaps wooden instruments for glassy ones", r.wireSkin) { set(r.copy(wireSkin = it)) }
@@ -374,6 +397,20 @@ private fun SoundCard(game: Game, r: Recipe, role: Role) {
                 Text("Hear it", style = Body, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             }
         }
+        if (role.marble) {
+            Text("Shows", style = Body, color = Dim, fontSize = 12.sp)
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (v in Visual.entries) {
+                    val on = v in p.shows
+                    Box(Modifier.heightIn(min = 32.dp).background(if (on) Out else Panel, RoundedCornerShape(16.dp))
+                        .clickable { game.tune(part(p.copy(shows = if (on) p.shows - v else Visual.entries.filter { it in p.shows || it == v }))) }
+                        .semantics { contentDescription = "${VISUAL_NAMES.getValue(v)}, ${if (on) "on" else "off"}" }
+                        .padding(horizontal = 12.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
+                        Text(VISUAL_NAMES.getValue(v), style = Body, color = if (on) On else Ink, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
         Knobs {
             Knob(game, "Volume", p.vol, 0f..1f, pct(p.vol)) { part(p.copy(vol = it)) }
             Knob(game, "Octave", p.oct.toFloat(), -2f..2f, "${if (p.oct > 0) "+" else ""}${p.oct}", steps = 3) { part(p.copy(oct = it.roundToInt())) }
@@ -471,11 +508,19 @@ private val KNOB_THROW: Dp = 180.dp
 private fun Knob(
     game: Game, label: String, value: Float, range: ClosedFloatingPointRange<Float>, shown: String, steps: Int = 0,
     with: (Float) -> Recipe,
+) = Dial(label, value, range, shown, steps, { v, keep -> game.tune(with(v), keep) }) { game.keepTuning() }
+
+/** A knob: [turn] takes each new value, and whether to keep it now; [done] when a drag ends. */
+@Composable
+private fun Dial(
+    label: String, value: Float, range: ClosedFloatingPointRange<Float>, shown: String, steps: Int,
+    turn: (Float, Boolean) -> Unit, done: () -> Unit,
 ) {
     val lo = range.start
     val span = range.endInclusive - lo
     val now by rememberUpdatedState(value)
-    val apply by rememberUpdatedState(with)
+    val apply by rememberUpdatedState(turn)
+    val end by rememberUpdatedState(done)
     fun at(f: Float): Float {
         val x = f.coerceIn(0f, 1f)
         return if (steps > 0) lo + (x * (steps + 1)).roundToInt() * span / (steps + 1) else lo + x * span
@@ -490,19 +535,19 @@ private fun Knob(
                 .semantics {
                     contentDescription = "$label, $shown"
                     progressBarRangeInfo = ProgressBarRangeInfo(value.coerceIn(range), range, steps)
-                    setProgress { v -> game.tune(apply(v.coerceIn(range))); true }
+                    setProgress { v -> apply(v.coerceIn(range), true); true }
                 }
                 .pointerInput(lo, span, steps) {
                     var turned = 0f
                     val throwPx = KNOB_THROW.toPx()
                     detectDragGestures(
                         onDragStart = { turned = (now.coerceIn(lo, lo + span) - lo) / span },
-                        onDragEnd = { game.keepTuning() },
-                        onDragCancel = { game.keepTuning() },
+                        onDragEnd = { end() },
+                        onDragCancel = { end() },
                     ) { change, d ->
                         change.consume()
                         turned = (turned + (d.x - d.y) / throwPx).coerceIn(0f, 1f)
-                        game.tune(apply(at(turned)), keep = false)
+                        apply(at(turned), false)
                     }
                 }
                 .drawBehind {

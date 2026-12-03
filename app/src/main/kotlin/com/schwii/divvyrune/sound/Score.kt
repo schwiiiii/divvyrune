@@ -100,11 +100,29 @@ enum class Attr { FIXED, SPEED, PILE, PITCH, PATH, INPUT, OWN }
 /** What a piece does to the speed of a marble leaving it (a sound lab experiment). */
 enum class Speed { OFF, SLOW, FAST }
 
-/** How one role sounds: its own instrument, level, octave, ring (s) and pitch source. */
-@Serializable data class Part(val inst: Inst, val vol: Float, val oct: Int, val decay: Float, val from: PitchFrom, val on: Boolean = true)
+/**
+ * What the board shows when a sound plays: the piece pulsing ([PULSE]), a ring rippling out from the marble like a
+ * drop ([RIPPLE]), a soft light ([GLOW]), a thin shockwave ring ([RING]), glass shards flying out ([SHARDS]), paint
+ * thrown out in drops that land and fade ([SPLATTER]), electric sparks crackling out ([SPARKS]). Bursts fly the way
+ * the marble was going.
+ */
+enum class Visual { PULSE, RIPPLE, GLOW, RING, SHARDS, SPLATTER, SPARKS }
 
-/** A sound that played this tick, for the board to flash: the piece that made it, the marble (if any), how loud, how many seconds into the tick. */
-class Flash(val node: Int, val marble: Int, val role: Role, val gain: Float, val delay: Float = 0f)
+/** What colour a sound's visuals are: its sound's own, its marble's, or white. */
+enum class FlashColour { SOUND, MARBLE, WHITE }
+
+/** How one role sounds: its own instrument, level, octave, ring (s) and pitch source, and what it shows. */
+@Serializable data class Part(
+    val inst: Inst, val vol: Float, val oct: Int, val decay: Float, val from: PitchFrom, val on: Boolean = true,
+    val shows: List<Visual> = listOf(Visual.PULSE, Visual.RIPPLE),
+)
+
+/**
+ * A sound that played this tick, for the board to show: the piece that made it, the marble (if any), how loud, how
+ * many seconds into the tick, the piece its marble was at ([place]), and whether it came from a piece alone, with no
+ * marble ([lone]).
+ */
+class Flash(val node: Int, val marble: Int, val role: Role, val gain: Float, val delay: Float = 0f, val place: Int = node, val lone: Boolean = false)
 
 /** The chord playing: its notes as scale degrees, whether its way out is right yet, and a name ("IV", "Vsus"). */
 class Chord(val tones: IntArray, val right: Boolean, val label: String)
@@ -251,6 +269,12 @@ class Chord(val tones: IntArray, val right: Boolean, val label: String)
     val hueSpan: Float = 300f,
     /** How a pile's marbles are pitched when they sound together. */
     val pilePitch: PilePitch = PilePitch.EACH,
+    /** The colour of what a sound shows (each sound's visuals are its [Part.shows]). */
+    val flashColour: FlashColour = FlashColour.SOUND,
+    /** How big a burst (glow, ring, shards, splatter, sparks) is: [burstBig] (FIXED), or [burstSmall] to [burstBig] as [burstBy] goes from least to most. */
+    val burstBy: Attr = Attr.FIXED,
+    val burstSmall: Float = 0.6f,
+    val burstBig: Float = 1f,
     val parts: Map<Role, Part> = PARTS,
 ) {
     fun part(r: Role) = parts[r] ?: PARTS.getValue(r)
@@ -275,7 +299,7 @@ class Chord(val tones: IntArray, val right: Boolean, val label: String)
             Role.APPEAR to Part(Inst.TICK, 0.28f, 0, 0.45f, PitchFrom.WHICH),
             Role.SPLIT to Part(Inst.GLASS, 0.1f, 0, 1.97f, PitchFrom.MARBLE),
             Role.JOIN to Part(Inst.PLUCK, 0.31f, 1, 0.6f, PitchFrom.BOARD),
-            Role.VANISH to Part(Inst.KALIMBA, 0.19f, 0, 1.6f, PitchFrom.MARBLE),
+            Role.VANISH to Part(Inst.KALIMBA, 0.19f, 0, 1.6f, PitchFrom.MARBLE, shows = listOf(Visual.PULSE, Visual.RIPPLE, Visual.SHARDS)),
             Role.STACK to Part(Inst.BELL, 0.3f, 0, 1.69f, PitchFrom.MARBLE),
             Role.FLIP to Part(Inst.TICK, 0.66f, 1, 0.05f, PitchFrom.BOARD, on = false),
             // the build's own sounds: ring is the longest they hold (the pad and the beat hold a bar, up to it)
@@ -572,7 +596,7 @@ class Score(private val random: Random = Random.Default) {
             if (recipe.buildUp && r.role != Role.VANISH && order.indexOf(r.role) > layersIn) continue
             // the same sound on the same note at the same moment plays once, louder
             val m = merged.getOrPut(Triple(r.role, r.deg, r.at)) { Merge(r.role, r.deg, r.strum, recipe.part(r.role).vol, recipe.repeatBoost, r.at) }
-            m.count++; m.x += nodeX.getOrElse(r.node) { 0.0 }; m.nodes += r.node; if (r.marble >= 0) m.marbles += r.marble
+            m.count++; m.x += nodeX.getOrElse(r.node) { 0.0 }; m.nodes += r.node; if (r.marble >= 0) { m.marbles += r.marble; m.places += r.node }
         }
         // every sound plays; only when thinned (fast play) do ways out come first, then the loudest
         val picked = if (merged.size <= maxVoices) merged.values.toList()
@@ -601,8 +625,8 @@ class Score(private val random: Random = Random.Default) {
                 out += Note(inst, lifted(freq, inst), (g * lg).toFloat(), pan.toFloat(), (part.decay * ring * far).toFloat(), (jitter + m.strum * recipe.strum + late).toFloat())
             }
             val delay = (m.strum * recipe.strum + late).toFloat()
-            for (n in m.nodes.distinct()) fl += Flash(n, -1, m.role, g.toFloat(), delay)
-            for (id in m.marbles) fl += Flash(-1, id, m.role, g.toFloat(), delay)
+            for (n in m.nodes.distinct()) fl += Flash(n, -1, m.role, g.toFloat(), delay, lone = m.marbles.isEmpty())
+            m.marbles.forEachIndexed { k, id -> fl += Flash(-1, id, m.role, g.toFloat(), delay, place = m.places[k]) }
         }
         flashes = if (recipe.marbleFlash) fl else emptyList()
         bornLeaving.clear()
@@ -676,6 +700,7 @@ class Score(private val random: Random = Random.Default) {
         var x = 0.0
         val nodes = ArrayList<Int>(2)
         val marbles = ArrayList<Int>(2)
+        val places = ArrayList<Int>(2)   // the piece each marble sounded at
         val gain get() = vol * (1 + boost * log2(count.toDouble()))
     }
 
