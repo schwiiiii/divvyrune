@@ -51,6 +51,7 @@ https://claude.ai/artifact/JXxqz55jj7Nxgy8mvNbFgH
 - One PR per milestone-sized chunk on a branch; Brett merges (merge = approval). Report verified results with real output and show screenshots of UI changes.
 - The sound is tuned in the in-app sound lab (Settings, tap the version 7 times); Brett copies his settings and pastes them in chat, and they go into `Recipe`'s defaults. Don't change the tuning (Recipe values, rhythm rules) unasked: find and fix bugs, let Brett tune. The web sound lab (https://claude.ai/artifact/2omh4rghgUw9Zx4Mw3nntA) is retired.
 - Labs (claude.ai artifacts for trying ideas) always play the game's own sound: run the real `Score` + `Synth` over the lab's builds (`LabSound`: `DIVVYRUNE_LAB=<lab json> gradle :app:testDebugUnitTest --tests '*LabSound*'` renders MP3s beside the JSON) and play them in sync with the board. The sound is as important as the puzzle.
+- Confirm a new feature's design with Brett (what it does, how it behaves, which choices are his) before building it; don't fill open choices with guesses.
 - Ask before side effects (new hosts, secrets, anything outside the repo). Mobile first, touch only. Concise answers; no needless choices.
 - Commit messages and PR descriptions describe what IS, in the present tense.
 - Every user-visible change adds a line to `CHANGELOG.md` (under the unreleased version, concise, player's view); shipped roadmap items move from `ROADMAP.md` to the changelog. For a release, the changelog's entry is condensed into `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt` (≤ 500 chars).
