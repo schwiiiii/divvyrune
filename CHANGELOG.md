@@ -61,7 +61,7 @@ First release.
 - When the flange rune swells and the sound starts to warble, the board ripples gently with it, its lines unbroken.
 - Runes: lit runes turn as the build plays; tap one to hold it where it is (it dims) and hear what it moves. Held
   runes stay held on that level.
-- A slower speed, ×½, is the new default; the speed button runs ×½, ×1, ×4, ×16. ×16 plays silently.
+- The speed button runs ×¼, ×½, ×1 (the default, the old ×½) and ×2; the old ×4 and ×16 are gone.
 - A build needs at least two pieces to pass; levels a single piece could solve are gone.
 - Machines: a level's best builds (fewest pieces, smallest area) become machines you can place in other
   levels as a single piece, from the Machines button in the tray. A machine keeps the sides it was built with and

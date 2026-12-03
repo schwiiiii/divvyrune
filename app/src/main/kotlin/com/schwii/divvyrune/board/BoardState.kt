@@ -56,7 +56,7 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
     /** Animation: ticks per second at speed 1, the speed multiplier, and how far between ticks this frame is. */
     var playing by mutableStateOf(true)
     /** The speed multiplier: ½ (the default, 3 ticks a second), 1, 4 or 16. */
-    var speed = 0.5f
+    var speed = 1f
     var alpha = 1f; private set
     private var acc = 0f
     /** Each flipper's current angle, easing toward the channel it points at next. */

@@ -142,7 +142,7 @@ class Game(
     private fun applyRecipe() {
         score.recipe = recipe
         board.recipe = recipe
-        board.ticksPerSecond = recipe.tempo * 2   // the default speed is ×½
+        board.ticksPerSecond = recipe.tempo
         out?.synth?.tune(recipe)
     }
 
@@ -173,12 +173,12 @@ class Game(
 
     fun showSoundLab() { if (labUnlocked) sheet = Sheet.SoundLab }
 
-    /** One tick of live play, heard: quietly thinner at ×4, silent at ×16. */
+    /** One tick of live play, heard (silent past ×2, as tests fast-forward). */
     private fun tickSound() {
         val notes = score.tick(board.sim, board.graph, board.level, board.cycles.cycle, levelIndex + 1, LEVELS.size,
             { pretend ?: (board.exitTag(it).second != com.schwii.divvyrune.wood.ExitTone.BAD) }, Look.wire,
-            1f / (board.ticksPerSecond * board.speed), if (board.speed > 1f) 3 else Int.MAX_VALUE)
-        val heard = soundOn && board.speed < 16f
+            1f / (board.ticksPerSecond * board.speed))
+        val heard = soundOn && board.speed <= 2f
         if (heard) board.flash(score.flashes)   // only what's heard flashes
         board.warbleTo(if (heard) score.mix.flange / recipe.flangeMax.coerceAtLeast(0.01f) else 0f, score.mix.flangeRate)   // and only a heard warble ripples
         val synth = out?.synth ?: return
