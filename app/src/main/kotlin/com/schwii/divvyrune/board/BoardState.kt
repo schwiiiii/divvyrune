@@ -116,6 +116,68 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
     var viewW = 0f; private set
     var viewH = 0f; private set
 
+    /** The sound's tuning, for the sound lab's experiments that change the look (pace, piles as one ball). */
+    var recipe = com.schwii.divvyrune.sound.Recipe()
+
+    /**
+     * Pace (a sound lab experiment): each marble's target and shown lag, in ticks (positive: behind its tick, negative:
+     * ahead), by marble id. A marble is drawn where the sim had it [lagOf] ticks ago; the shown lag eases toward the
+     * target as the ticks go by, never faster than the marbles move, so a marble slows or speeds but never backs up.
+     */
+    private val lagTarget = HashMap<Int, Float>()
+    private val lagShown = HashMap<Int, Float>()
+    fun lagOf(id: Int): Float = lagShown[id] ?: 0f
+    private val pacing get() = recipe.paceSplit > 0f || recipe.paceJoin > 0f
+
+    /**
+     * Droplets (a sound lab experiment): each marble's volume, the exact flow through the piece it's in over the
+     * largest input's rate, so it shrinks to 1/k leaving a k-way splitter and grows to the joined flow in a converger;
+     * the shown volume eases toward it like the lag. By marble id.
+     */
+    private val dropTarget = HashMap<Int, Float>()
+    private val dropShown = HashMap<Int, Float>()
+    fun volumeOf(id: Int): Float = dropShown[id] ?: 1f
+
+    private fun drops() {
+        if (!recipe.drops || sol.flow.isEmpty()) { dropTarget.clear(); dropShown.clear(); return }
+        val ref = level.inputs.maxOfOrNull { it.n.toDouble() / it.d } ?: 1.0
+        sim.n.forEachIndexed { j, sn ->
+            if (sn.items.isEmpty()) return@forEachIndexed
+            val v = (sol.flow.getOrNull(j)?.toDouble()?.div(ref) ?: 1.0).toFloat().coerceIn(1e-3f, 64f)
+            for (it in sn.items) { dropTarget[it.id] = v; if (it.id !in dropShown) dropShown[it.id] = v }
+        }
+        for (g in sim.ghosts) if (g.item != null) dropTarget[g.id] = (sol.flow.getOrNull(g.to)?.toDouble()?.div(ref) ?: 1.0).toFloat().coerceIn(1e-3f, 64f)
+    }
+
+    /** New targets for the marbles that just left a splitter or converger; marbles that left the build are forgotten. */
+    private fun pace(gone: List<Int>) {
+        for (id in gone) { lagTarget.remove(id); lagShown.remove(id); dropTarget.remove(id); dropShown.remove(id) }
+        drops()
+        if (!pacing) { lagTarget.clear(); lagShown.clear(); return }
+        fun move(id: Int, from: Int) {
+            val n = sim.n[from]
+            val d = when (n.kind) {
+                Kind.SPLIT -> if (n.succ.size > 1) recipe.paceSplit * (1 - 1f / n.succ.size) else return
+                Kind.MERGE -> if (n.pred.size > 1) -recipe.paceJoin * (1 - 1f / n.pred.size) else return
+                else -> return
+            }
+            val t = (if (recipe.paceKeep) (lagTarget[id] ?: 0f) else 0f) + d * MAX_LAG
+            lagTarget[id] = t.coerceIn(-MAX_LAG, MAX_LAG)
+        }
+        for (h in sim.hops) move(h.id, h.from)
+        for (g in sim.ghosts) move(g.id, g.from)
+    }
+
+    /** The shown lags ease toward their targets over [ticks] of play, a tick's time constant (slower than the marbles). */
+    private fun easeLags(ticks: Float) {
+        if (ticks <= 0f) return
+        val k = 1 - kotlin.math.exp(-ticks)
+        for ((id, t) in lagTarget) { val l = lagShown[id] ?: 0f; lagShown[id] = l + (t - l) * k }
+        // a drop changes size over about half a tick, as it passes through the piece
+        val kd = 1 - kotlin.math.exp(-2 * ticks)
+        for ((id, t) in dropTarget) { val v = dropShown[id] ?: t; dropShown[id] = v + (t - v) * kd }
+    }
+
     init { rebuild() }
 
     fun setBuild(level: Level, tiles: Tiles) { this.level = level; this.tiles = tiles; checking = false; rebuild() }
@@ -133,6 +195,7 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
     lateinit var cycles: CycleFinder; private set
 
     private fun restartSim() {
+        lagTarget.clear(); lagShown.clear(); dropTarget.clear(); dropShown.clear()
         sim = Sim(graph, level)
         cycles = CycleFinder(sim).also { it.observe() }
         flipperAngles.clear()
@@ -221,9 +284,11 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
         } else if (playing) {
             val tickMs = 1000f / (ticksPerSecond * speed)
             acc += dtMs.coerceAtMost(100f)
+            easeLags(dtMs.coerceAtMost(100f) / tickMs)
             while (acc >= tickMs) { acc -= tickMs; step(); if (sim.tick % 8 == 0) sampleHist(); onLiveTick?.invoke() }
             alpha = acc / tickMs
         } else if (stepMs < STEP_MS) {
+            easeLags(dtMs.coerceAtMost(100f).coerceAtMost(STEP_MS - stepMs) / STEP_MS)
             stepMs += dtMs.coerceAtMost(100f)
             alpha = (stepMs / STEP_MS).coerceAtMost(1f)
         }
@@ -242,8 +307,10 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
 
     /** One tick, then note the side each marble entered its cell from, so it can follow the right curve. */
     fun step() {
+        val gone = sim.ghosts.map { it.id }
         sim.step()
         cycles.observe()
+        if (!checking) pace(gone)
         sim.n.forEachIndexed { i, sn ->
             for (it in sn.items) {
                 if (it.pf == i || it.at == i) continue
@@ -312,6 +379,8 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
         const val HIST = 120
         /** How long a single step takes to play out. */
         const val STEP_MS = 280f
+        /** The most a marble lags or leads its tick, with pace: under half a tick, so it stays on its own two cells. */
+        const val MAX_LAG = 0.45f
         /** Ticks a second at speed 1. */
         const val TICKS_PER_SECOND = 6f
     }

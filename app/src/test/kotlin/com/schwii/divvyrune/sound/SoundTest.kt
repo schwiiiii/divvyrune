@@ -121,6 +121,22 @@ class SoundTest {
         assertTrue("the loop is found", notes.any { it.inst == Inst.DRUM })
     }
 
+    @Test fun `single-note pile pitches sound each meeting as one note, the others a note per marble`() {
+        val most = HashMap<PilePitch, Int>()
+        for (p in PilePitch.entries) {
+            val run = Run(seventeenth, levelNamed("Seventeenth"))
+            run.score.recipe = Recipe(buildUp = false, ensemble = false, maxVoices = 40, pilePitch = p)
+            repeat(400) {
+                val bells = run.tick(false).filter { it.inst == Inst.BELL }
+                val piles = run.score.flashes.filter { it.role == Role.STACK && it.node >= 0 }.map { it.node }.distinct().size
+                bells.forEach { assertTrue(it.freq.isFinite() && it.freq > 20f) }
+                if (piles > 0) most[p] = maxOf(most[p] ?: 0, bells.size - piles)
+            }
+        }
+        for (p in listOf(PilePitch.SUM, PilePitch.MOD, PilePitch.SIZE)) assertEquals("$p", 0, most[p])
+        for (p in listOf(PilePitch.EACH, PilePitch.RISE)) assertTrue("$p ${most[p]}", (most[p] ?: 0) > 0)
+    }
+
     @Test fun `every instrument renders a finite sound`() {
         val synth = Synth(48000)
         for (i in Inst.entries) synth.play(listOf(Note(i, 220f, 0.5f, 0f, 0.5f)), Mix(master = 0.5f))

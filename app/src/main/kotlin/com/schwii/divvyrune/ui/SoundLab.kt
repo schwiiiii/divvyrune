@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.sp
 import com.schwii.divvyrune.game.Game
 import com.schwii.divvyrune.sound.Inst
 import com.schwii.divvyrune.sound.Part
+import com.schwii.divvyrune.sound.PilePitch
 import com.schwii.divvyrune.sound.PitchFrom
 import com.schwii.divvyrune.sound.Presets
 import com.schwii.divvyrune.sound.Recipe
@@ -93,6 +94,15 @@ private val SPLIT_NOTES = mapOf(
     SplitMode.HYBRID to "Chord notes, by steps that grow with how many splitters deep it is.",
     SplitMode.DEPTH to "Scale steps that grow with how many splitters deep it is.",
     SplitMode.FAN to "Scale steps up and down by the split step.",
+)
+
+private val PILE_NOTES = mapOf(
+    PilePitch.EACH to "Every marble its own note, all together (the game's way).",
+    PilePitch.STRUM to "Their own notes, strummed up from the lowest.",
+    PilePitch.RISE to "Up the chord from the lowest, a chord note per marble, strummed.",
+    PilePitch.SUM to "One note: their pitches added up, held to the chord. Louder the bigger the pile.",
+    PilePitch.MOD to "One note: that sum folded into the first octave, held to the chord.",
+    PilePitch.SIZE to "One note: the lowest, up a chord note per marble past the first. Bigger piles ring higher.",
 )
 
 private val PITCH_NAMES = mapOf(
@@ -222,6 +232,23 @@ internal fun ColumnScope.SoundLabSheet(game: Game) {
         Knob(game, "Echo tone", r.echoTone, 300f..12000f, hz(r.echoTone)) { r.copy(echoTone = it) }
         Knob(game, "Flange feedback", r.flangeFeedback, 0f..0.9f, pct(r.flangeFeedback)) { r.copy(flangeFeedback = it) }
     }
+
+    Section("Experiments")
+    Label("Ideas to try; not in the game's own sound or look yet.")
+    Select("Pile pitch", PilePitch.entries.map { it.name.lowercase() }, r.pilePitch.ordinal) { set(r.copy(pilePitch = PilePitch.entries[it])) }
+    Label("When several marbles in one cell sound together (leaving a splitter or the build, meeting, joining, scattering). " + PILE_NOTES.getValue(r.pilePitch))
+    Toggle("Marbles as droplets", "Each marble's size follows the flow it carries: it shrinks through a splitter and grows through a converger; with piles as one ball, marbles that meet merge into one drop", r.drops) { set(r.copy(drops = it)) }
+    Toggle("Piles as one ball", "Marbles rolling together are drawn as one ball that grows with the pile", r.pileBall) { set(r.copy(pileBall = it)) }
+    Toggle("Piles warm with size", "With one ball: sea glass turning amber as the pile reaches 16", r.pileTint) { set(r.copy(pileTint = it)) }
+    Toggle("Pace adds up", "Each splitter's and converger's pace adds along the path; off: the last one sets it", r.paceKeep) { set(r.copy(paceKeep = it)) }
+    Toggle("Notes wait for slow marbles", "A lagging marble's notes play when it's drawn there", r.paceSound) { set(r.copy(paceSound = it)) }
+    Knobs {
+        Knob(game, "Ball growth", r.pileGrow, 0f..1f, "+${pct(r.pileGrow)}") { r.copy(pileGrow = it) }
+        Knob(game, "Drop sizing", r.dropSize, 0.1f..1f, String.format(Locale.ROOT, "^%.2f", r.dropSize)) { r.copy(dropSize = it) }
+        Knob(game, "Slow after splitters", r.paceSplit, 0f..1f, pct(r.paceSplit)) { r.copy(paceSplit = it) }
+        Knob(game, "Fast after convergers", r.paceJoin, 0f..1f, pct(r.paceJoin)) { r.copy(paceJoin = it) }
+    }
+    Label("Pace: a marble falls behind its tick leaving a splitter and runs ahead leaving a converger, more the more ways it splits or joins (× 1 − 1/ways, up to almost half a tick). The puzzle's rules don't change.")
 
     Section("Runes")
     Label("The tides behind the sound: how far they swing, how slowly, and how much each one moves.")

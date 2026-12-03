@@ -153,8 +153,9 @@ class WirePainter : Painter() {
     override fun ripple(c: Canvas, x: Float, y: Float, z: Float, t: Float, color: Int, alpha: Float) =
         rings(c, x, y, 3.4f * unit, 3.4f * unit * 4.5f, t, color, alpha, 1.4f * unit)
 
-    override fun marble(c: Canvas, x: Float, y: Float, z: Float, alpha: Float) {
-        fill.color = rgba(191, 233, 255, alpha.toDouble())
-        c.drawCircle(x, y, 3.4f * unit, fill)   // the same size on screen at every zoom, like the lines
+    override fun marble(c: Canvas, x: Float, y: Float, z: Float, alpha: Float, grow: Float, warm: Float) {
+        fun mix(p: Int, q: Int) = (p + (q - p) * warm).toInt()
+        fill.color = rgba(mix(191, 255), mix(233, 200), mix(255, 120), alpha.toDouble())
+        c.drawCircle(x, y, 3.4f * unit * grow, fill)   // the same size on screen at every zoom, like the lines
     }
 }
