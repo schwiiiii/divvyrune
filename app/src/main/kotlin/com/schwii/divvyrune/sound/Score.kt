@@ -84,6 +84,12 @@ enum class PitchFrom { MARBLE, WHICH, BOARD, ROOT }
  */
 enum class PilePitch { EACH, STRUM, RISE, SUM, MOD, SIZE }
 
+/**
+ * Something about a marble a value can follow (a binding): nothing ([FIXED]), its speed, how many marbles travel with
+ * it, the note it carries, how many cells it has come, which input it came from, or a value of its own.
+ */
+enum class Attr { FIXED, SPEED, PILE, PITCH, PATH, INPUT, OWN }
+
 /** What a piece does to the speed of a marble leaving it (a sound lab experiment). */
 enum class Speed { OFF, SLOW, FAST }
 
@@ -230,6 +236,18 @@ class Chord(val tones: IntArray, val right: Boolean, val label: String)
     val pileBall: Boolean = false,
     val pileMax: Float = 2.5f,
     val pileTint: Boolean = false,
+    /** What a drop's size follows: its pile (the cube root of its count), FIXED (every drop one marble's size), or another [Attr] between 1× and [pileMax]. */
+    val dropBy: Attr = Attr.PILE,
+    /** The splitter shows where its next marble goes (the wood flipper, the lit branch in wireframe). */
+    val splitterHighlight: Boolean = true,
+    /** Marbles leave a fading trail, [trailLong] cells long (FIXED) or from [trailShort] to [trailLong] as [trailBy] goes from least to most. */
+    val trailBy: Attr = Attr.FIXED,
+    val trailShort: Float = 0f,
+    val trailLong: Float = 0f,
+    /** Marbles coloured by [colourBy] (FIXED: glass), round the hue wheel from [hueStart] by up to [hueSpan] degrees. */
+    val colourBy: Attr = Attr.FIXED,
+    val hueStart: Float = 200f,
+    val hueSpan: Float = 300f,
     /** How a pile's marbles are pitched when they sound together. */
     val pilePitch: PilePitch = PilePitch.EACH,
     val parts: Map<Role, Part> = PARTS,
@@ -734,6 +752,9 @@ class Score(private val random: Random = Random.Default) {
         for (o in intArrayOf(0, 1, -1, 2, -2, 3, -3)) if (Math.floorMod(d + o, n) in set) return d + o
         return d
     }
+
+    /** The scale degree marble [id] carries now, if it has sounded. */
+    fun pitchOf(id: Int): Int? = tone[id]?.let { if (toneMode) degOfTone(it) else it }
 
     /** The frequency of degree [d] of the scale playing, [oct] octaves up. */
     fun freqOf(d: Int, oct: Int): Float {

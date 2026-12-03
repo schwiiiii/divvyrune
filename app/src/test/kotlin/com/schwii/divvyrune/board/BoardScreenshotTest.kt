@@ -106,6 +106,19 @@ class BoardScreenshotTest {
         BoardRenderer(sped, reduceMotion = true).draw(Canvas(bmp), w, h)
         File("src/test/screenshots/board-speeds.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         render(state(speeds.copy(pileBall = true, pileTint = true)), 300, "board-speeds-drops")
+        // trails and colours instead of the highlight: marbles coloured by pitch, trails longer the faster they go
+        val bound = state(speeds.copy(splitterHighlight = false, colourBy = com.schwii.divvyrune.sound.Attr.PATH,
+            trailBy = com.schwii.divvyrune.sound.Attr.SPEED, trailShort = 0.6f, trailLong = 2.5f, pileBall = true))
+        bound.fit(w.toFloat(), h.toFloat())
+        repeat(300) { bound.step() }
+        bound.playing = false
+        val trailed = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val r = BoardRenderer(bound, reduceMotion = true)
+        bound.stepOnce()
+        repeat(12) { bound.advance(BoardState.STEP_MS / 12); r.draw(Canvas(trailed), w, h) }   // a tick, frame by frame, so the trails build
+        bound.stepOnce()
+        repeat(12) { bound.advance(BoardState.STEP_MS / 12); r.draw(Canvas(trailed), w, h) }
+        File("src/test/screenshots/board-trails.png").outputStream().use { trailed.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
     @Test fun checkKeepsOneCellATick() {

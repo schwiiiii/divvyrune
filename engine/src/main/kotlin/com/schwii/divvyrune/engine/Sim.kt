@@ -20,6 +20,11 @@ class Item(val id: Int, var pf: Int, var mt: Int) {
     var f: Q = Q.ZERO
     var next = -1
     var prev = -1
+    /** With a [SpeedRule]: where it goes after [next], as far as can be told (a splitter deals in arrival order). */
+    var then = -1
+    /** The input it came from, and how many cells it has moved since. */
+    var src = 0
+    var steps = 0
     internal var since: Q = Q.ZERO
     val track = ArrayList<Seg>()
 }
@@ -118,6 +123,7 @@ class Sim(g: Graph, val rates: List<Frac>, val speeds: SpeedRule? = null) {
         n.forEach { if (it.kind != Kind.OUT && it.succ.isNotEmpty()) it.items.clear() }
         for ((it, j) in moves) {
             it.mt = tk
+            it.steps++
             val m = n[j]
             m.pass++
             if (m.kind == Kind.OUT) { gh += Ghost(it.id, it.pf, j, it); m.sunk++ }
@@ -132,7 +138,7 @@ class Sim(g: Graph, val rates: List<Frac>, val speeds: SpeedRule? = null) {
             emitted++; emittedBy[k]++; m.pass++
             val id = nextId++
             if (m.kind == Kind.OUT) { m.sunk++; gh += Ghost(id, si, j, null) }
-            else { m.items += Item(id, si, tk); hops += Hop(id, si, j) }
+            else { m.items += Item(id, si, tk).also { it.src = k; it.steps = 1 }; hops += Hop(id, si, j) }
         }
         ghosts = gh
         for (s in n) { if (s.items.size > s.most) s.most = s.items.size; if (s.items.size > deepest) deepest = s.items.size }
@@ -157,7 +163,7 @@ class Sim(g: Graph, val rates: List<Frac>, val speeds: SpeedRule? = null) {
             val k = sn.id
             if (!due(k, tk) || sn.succ.isEmpty()) continue
             emitted++; emittedBy[k]++
-            sn.items += Item(nextId++, si, tk).also { it.next = sn.succ[0] }
+            sn.items += Item(nextId++, si, tk).also { it.next = sn.succ[0]; it.src = k }
         }
         class Ev(val t: Q, val from: Int, val seq: Int, val item: Item)
         val queue = java.util.PriorityQueue(compareBy<Ev>({ it.t }, { it.from }, { it.seq }))
@@ -180,6 +186,7 @@ class Sim(g: Graph, val rates: List<Frac>, val speeds: SpeedRule? = null) {
             val m = n[b]
             m.pass++
             it.mt = tk
+            it.steps++
             val tf = e.t.toDouble().toFloat()
             if (m.kind == Kind.OUT) { m.sunk++; gone += it; it.track += Seg(tf, a, b, -2, 0f, 0f); continue }
             it.prev = a; it.pf = a; it.f = Q.ZERO; it.since = e.t
@@ -197,6 +204,15 @@ class Sim(g: Graph, val rates: List<Frac>, val speeds: SpeedRule? = null) {
             if (it.next >= 0 && e.t < Q.ONE) { setOff(it, b, e.t); queue += Ev(e.t + Q.ONE / it.speed, b, seq++, it) }
         }
         for (s in n) for (it in s.items) if (it.next >= 0) it.f = it.f + it.speed * (Q.ONE - it.since)
+        // where each marble on its way goes after: a splitter deals in the order they'll arrive (ties in board order)
+        val heading = HashMap<Int, MutableList<Triple<Q, Int, Item>>>()
+        n.forEachIndexed { i, s -> for (it in s.items) if (it.next >= 0) heading.getOrPut(it.next) { ArrayList() } += Triple((Q.ONE - it.f) / it.speed, i, it) }
+        for ((j, list) in heading) {
+            val m = n[j]
+            if (m.kind == Kind.OUT || m.succ.isEmpty()) { list.forEach { it.third.then = -1 }; continue }
+            if (m.kind != Kind.SPLIT) { list.forEach { it.third.then = m.succ[0] }; continue }
+            list.sortedWith(compareBy({ it.first }, { it.second })).forEachIndexed { r, (_, _, it) -> it.then = m.succ[(m.rr + r) % m.succ.size] }
+        }
         ghosts = gh
         for (s in n) { if (s.items.size > s.most) s.most = s.items.size; if (s.items.size > deepest) deepest = s.items.size }
     }

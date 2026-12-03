@@ -72,4 +72,26 @@ class SpeedTest {
             assertEquals(a.stateKey(), b.stateKey())
         }
     }
+
+    @Test fun `a marble heading into a splitter is shown the branch it will be dealt`() {
+        for ((code, name) in listOf(ninths to "Ninths", seventeenth to "Seventeenth")) for (rule in listOf(SpeedRule(-1, 0), SpeedRule(1, 1), SpeedRule(-1, 1))) {
+            val level = levelNamed(name)
+            val g = buildGraph(decodeGrid(code).tiles!!, level)
+            val sim = Sim(g, level, rule)
+            var checked = 0
+            repeat(400) {
+                // what each marble on its way to a splitter is due to be dealt, then whether it was
+                val due = HashMap<Int, Pair<Int, Int>>()
+                for (n in sim.n) for (it in n.items) if (it.next >= 0 && sim.n[it.next].kind == Kind.SPLIT) due[it.id] = it.next to it.then
+                sim.step()
+                for (n in sim.n) for (it in n.items) {
+                    val (j, then) = due[it.id] ?: continue
+                    val seg = it.track.firstOrNull { sg -> sg.node == j && sg.prev >= 0 && sg.t > 0f } ?: continue
+                    assertEquals(then, seg.next, "$name $rule tick ${sim.tick} marble ${it.id}")
+                    checked++
+                }
+            }
+            assertTrue(checked > 20, "$name $rule checked $checked")
+        }
+    }
 }

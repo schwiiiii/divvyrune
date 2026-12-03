@@ -211,18 +211,30 @@ class BoardRenderer(
             val loud = min(1f, p.gain * 4f)
             run { painter.pulse(c, lay.x(i), lay.y(i), lay.size(i) * (0.28f + 0.18f * loud + 0.14f * t), pulseColor(p.role), (1 - t) * min(0.55f, 0.2f + p.gain * 2f)) }
         }
-        // the way each splitter sends: its branches but one dimmed. A marble still rolling out (the first half of a
-        // tick) keeps its branch open until it has left; then the splitter shows where the next one goes.
-        val leaving = HashMap<Int, Int>()
-        if (a < 0.5f) {
-            sim.n.forEachIndexed { j, sn -> for (it in sn.items) if (it.pf != j) leaving[it.pf] = j }
-            for (g in sim.ghosts) leaving[g.from] = g.to
+        // the way each splitter sends: its branches but one dimmed. While a pile is still rolling out it holds on the
+        // branch its last marble took, then moves once, to where the next marble goes: once a pile, not marble by marble.
+        val rolling = HashMap<Int, Int>()   // splitter → the branch its last marble out took, while that marble is still in it
+        if (s.recipe.splitterHighlight) {
+            if (s.speeding) {
+                for (sn in sim.n) for (it in sn.items) {
+                    val sg = it.track.lastOrNull { g -> g.t <= a } ?: continue
+                    if (sg.next >= 0 && sim.n[sg.node].kind == Kind.SPLIT && sg.prev >= 0 && sg.along(a) < 0.5f) {
+                        if (sg.t >= (rollingAt[sg.node] ?: -1f)) { rolling[sg.node] = sg.next; rollingAt[sg.node] = sg.t }
+                    }
+                }
+                rollingAt.clear()
+            } else if (a < 0.5f) {
+                val out = HashSet<Int>()
+                sim.n.forEachIndexed { j, sn -> for (it in sn.items) if (it.pf != j) out += it.pf }
+                for (g in sim.ghosts) out += g.from
+                for (i in out) { val sn = sim.n[i]; if (sn.kind == Kind.SPLIT && sn.succ.isNotEmpty()) rolling[i] = sn.succ[Math.floorMod(sn.rr - 1, sn.succ.size)] }
+            }
         }
-        sim.n.forEachIndexed { i, sn ->
+        if (s.recipe.splitterHighlight) sim.n.forEachIndexed { i, sn ->
             if (sn.kind != Kind.SPLIT) return@forEachIndexed   // a converger takes whatever comes, so it shows no turn
             val list = sn.succ
             if (list.isEmpty()) return@forEachIndexed
-            val active = s.sideTo(i, leaving[i] ?: list[sn.rr % list.size])
+            val active = s.sideTo(i, rolling[i] ?: list[sn.rr % list.size])
             val target = angleOf(active)
             var ang = s.flipperAngles[i] ?: target
             val d = (target - ang).let { atan2(sin(it), cos(it)) }
@@ -232,79 +244,125 @@ class BoardRenderer(
         }
         // marbles: the first half of a tick finishes the old cell's route, the second half starts the new one; with
         // marble speeds, each follows its own path through the tick. Marbles sharing a route (a pile travelling
-        // together) string out along it, a little apart, or with piles as one drop, roll as one drop as wide as the
-        // cube root of its count.
+        // together) string out along it, a little apart, or with piles as one drop, roll as one drop sized by the
+        // lab's binding (the cube root of its count by default).
         val rc = s.recipe
-        class Spot(val id: Int, val node: Int, val from: Int, val to: Int, val t: Float, val sz: Float, val lo: Float, val hi: Float, val fade: Float = 1f)
+        class Spot(val item: com.schwii.divvyrune.engine.Item?, val id: Int, val node: Int, val from: Int, val to: Int, val t: Float, val sz: Float, val lo: Float, val hi: Float, val fade: Float = 1f)
         val spots = LinkedHashMap<Long, ArrayList<Spot>>()
         fun add(sp: Spot, group: Long) { spots.getOrPut(group) { ArrayList() } += sp }
         if (s.speeding) {
             // where a marble's path has it at this moment: heading from one centre to the next, f of the way
             fun place(it: com.schwii.divvyrune.engine.Item) {
-                val seg = it.track.lastOrNull { sg -> sg.t <= a } ?: return
+                val k = it.track.indexOfLast { sg -> sg.t <= a }
+                if (k < 0) return
+                val seg = it.track[k]
                 if (seg.next == -2) return   // already left the build
                 val i = seg.node
                 val inSide = if (seg.prev < 0) NONE else s.sideTo(i, seg.prev)
-                if (seg.next < 0) { add(Spot(it.id, i, inSide, NONE, 0.5f, lay.size(i), 0.05f, 0.95f), (i.toLong() shl 20) or 0xfffffL); return }
+                if (seg.next < 0) { add(Spot(it, it.id, i, inSide, NONE, 0.5f, lay.size(i), 0.05f, 0.95f), (i.toLong() shl 20) or 0xfffffL); return }
                 val f = seg.along(a)
                 val j = seg.next
                 val key = (i.toLong() shl 40) or (j.toLong() shl 20) or (f * 1000).toLong()
-                if (f < 0.5f) { add(Spot(it.id, i, inSide, s.sideTo(i, j), 0.5f + f, lay.size(i), 0f, 1f), key); return }
+                if (f < 0.5f) { add(Spot(it, it.id, i, inSide, s.sideTo(i, j), 0.5f + f, lay.size(i), 0f, 1f), key); return }
                 val back = s.sideTo(j, i)
-                if (nodes[j].kind == Kind.OUT) { add(Spot(it.id, j, back, NONE, f - 0.5f, lay.size(i), 0f, 1f, max(0f, 1f - (f - 0.5f) * 2)), key); return }
-                val sn = sim.n[j]
-                val on = if (sn.succ.isEmpty()) NONE else s.sideTo(j, if (sn.kind == Kind.SPLIT) sn.succ[sn.rr % sn.succ.size] else sn.succ[0])
-                add(Spot(it.id, j, back, on, f - 0.5f, lay.size(j), 0f, 1f), key)
+                if (nodes[j].kind == Kind.OUT) { add(Spot(it, it.id, j, back, NONE, f - 0.5f, lay.size(i), 0f, 1f, max(0f, 1f - (f - 0.5f) * 2)), key); return }
+                // where it goes from there: its own path if it gets there this tick, else where it's due to be dealt
+                val after = it.track.getOrNull(k + 1)?.takeIf { sg -> sg.node == j }?.next ?: it.then
+                val on = if (after < 0) NONE else s.sideTo(j, after)
+                add(Spot(it, it.id, j, back, on, f - 0.5f, lay.size(j), 0f, 1f), key xor ((after + 2L) shl 56))
             }
             for (sn in sim.n) for (it in sn.items) place(it)
             for (it in sim.gone) place(it)
         } else sim.n.forEachIndexed { i, sn ->
             sn.items.forEachIndexed { k, it ->
                 val sp = when {
-                    it.pf == i -> Spot(it.id, i, it.curIn, s.exitSide(i, k), 0.5f, lay.size(i), 0.05f, 0.95f)
-                    a < 0.5f -> Spot(it.id, it.pf, it.prevIn, s.sideTo(it.pf, i), 0.5f + a, lay.size(it.pf), 0.05f, 1f)
-                    else -> Spot(it.id, i, it.curIn, s.exitSide(i, k), a - 0.5f, lay.size(i), 0f, 0.95f)
+                    it.pf == i -> Spot(it, it.id, i, it.curIn, s.exitSide(i, k), 0.5f, lay.size(i), 0.05f, 0.95f)
+                    a < 0.5f -> Spot(it, it.id, it.pf, it.prevIn, s.sideTo(it.pf, i), 0.5f + a, lay.size(it.pf), 0.05f, 1f)
+                    else -> Spot(it, it.id, i, it.curIn, s.exitSide(i, k), a - 0.5f, lay.size(i), 0f, 0.95f)
                 }
                 // a pile leaving a cell strings out together whichever sides its marbles came in by, each on its own curve
                 val from = if (sp.node == it.pf && it.pf != i) 5L else sp.from + 1L
                 add(sp, (sp.node.toLong() shl 8) or (from shl 4) or (sp.to + 1L))
             }
         }
+        if (!s.speeding) for (g in sim.ghosts) {
+            val sp = if (a < 0.5f) Spot(g.item, g.id, g.from, g.item?.curIn ?: NONE, s.sideTo(g.from, g.to), 0.5f + a, lay.size(g.from), 0f, 1f)
+                else Spot(g.item, g.id, g.to, s.sideTo(g.to, g.from), NONE, a - 0.5f, lay.size(g.from), 0f, 1f, max(0f, 1f - (a - 0.5f) * 2))
+            add(sp, -1L - g.id)   // each on its own: it leaves alone
+        }
+        // the lab's bindings: a marble's colour, a drop's size and the trail's length follow something about it
+        fun mean(ks: List<Spot>, by: com.schwii.divvyrune.sound.Attr) = ks.sumOf { s.attr(by, it.item, ks.size).toDouble() }.toFloat() / ks.size
+        fun hueOf(ks: List<Spot>) = if (rc.colourBy == com.schwii.divvyrune.sound.Attr.FIXED) -1f else rc.hueStart + rc.hueSpan * mean(ks, rc.colourBy)
+        fun trailOf(ks: List<Spot>) = if (rc.trailBy == com.schwii.divvyrune.sound.Attr.FIXED) rc.trailLong else rc.trailShort + (rc.trailLong - rc.trailShort) * mean(ks, rc.trailBy)
+        val trailing = !s.checking && (rc.trailLong > 0f || rc.trailShort > 0f)
+        val drawn = ArrayList<Triple<List<Spot>, FloatArray, Float>>()   // what's drawn where, and its hue
         for (ks in spots.values) {
             if (rc.pileBall) {
                 val t = ks.sumOf { it.t.toDouble() }.toFloat() / ks.size
-                val p = lay.at(ks[0].node, ks[0].from, ks[0].to, t.coerceIn(ks[0].lo, ks[0].hi))
-                val n = ks.size.toFloat()
-                val grow = Math.cbrt(n.toDouble()).toFloat().coerceIn(1f, max(1f, rc.pileMax))
-                val warm = if (rc.pileTint) (log2(n) / 4f).coerceIn(0f, 1f) else 0f
-                run {
-                    painter.marble(c, p[0], p[1], ks[0].sz, ks[0].fade, grow, warm)
-                    val heard = ks.maxByOrNull { s.marblePulses[it.id]?.at ?: -1f }!!
-                    marbleFlash(c, heard.id, p[0], p[1], ks[0].sz * grow, now)
-                }
-                continue
-            }
-            ks.forEachIndexed { q, sp ->
+                drawn += Triple(ks, lay.at(ks[0].node, ks[0].from, ks[0].to, t.coerceIn(ks[0].lo, ks[0].hi)), hueOf(ks))
+            } else ks.forEachIndexed { q, sp ->
                 val off = (q - (ks.size - 1) / 2f) * PILE_GAP
-                val p = lay.at(sp.node, sp.from, sp.to, (sp.t + off).coerceIn(sp.lo, sp.hi))
-                run {
-                    painter.marble(c, p[0], p[1], sp.sz, sp.fade)
-                    marbleFlash(c, sp.id, p[0], p[1], sp.sz, now)
-                }
+                drawn += Triple(listOf(sp), lay.at(sp.node, sp.from, sp.to, (sp.t + off).coerceIn(sp.lo, sp.hi)), hueOf(listOf(sp)))
             }
         }
-        if (!s.speeding) for (g in sim.ghosts) {
-            val p = if (a < 0.5f) lay.at(g.from, g.item?.curIn ?: NONE, s.sideTo(g.from, g.to), 0.5f + a)
-            else lay.at(g.to, s.sideTo(g.to, g.from), NONE, a - 0.5f)
-            val fade = if (a < 0.5f) 1f else max(0f, 1f - (a - 0.5f) * 2)
+        if (trailing) {
+            // each marble's trail: where it has been drawn lately, in board cells, fading back from it
+            if (sim !== trailSim || sim.tick < trailTick) trails.clear()
+            trailSim = sim; trailTick = sim.tick
+            val seen = HashSet<Int>()
+            for ((ks, p, hue) in drawn) {
+                val bx = (p[0] - s.ox) / s.z; val by = (p[1] - s.oy) / s.z
+                val len = trailOf(ks)
+                val color = painter.marbleColor(hue)
+                for ((n, sp) in ks.withIndex()) {
+                    seen += sp.id
+                    val pts = trails.getOrPut(sp.id) { ArrayDeque() }
+                    val last = pts.lastOrNull()
+                    if (last == null || kotlin.math.hypot(last[0] - bx, last[1] - by) > 0.02f) pts.addLast(floatArrayOf(bx, by))
+                    // trim to the longest a trail may be
+                    var total = 0f
+                    for (q in pts.size - 1 downTo 1) {
+                        total += kotlin.math.hypot(pts[q][0] - pts[q - 1][0], pts[q][1] - pts[q - 1][1])
+                        if (total > max(rc.trailLong, rc.trailShort) + 0.5f) { repeat(q - 1) { pts.removeFirst() }; break }
+                    }
+                    if (n > 0 || len <= 0f) continue   // a drop draws one trail
+                    var d = 0f
+                    for (q in pts.size - 1 downTo 1) {
+                        val a0 = pts[q]; val a1 = pts[q - 1]
+                        val seg = kotlin.math.hypot(a0[0] - a1[0], a0[1] - a1[1])
+                        if (seg > 1.5f) break   // a jump (a new run, or a marble that left and came back): no line across it
+                        val fade = 1f - d / len
+                        if (fade <= 0f) break
+                        painter.trail(c, s.ox + a0[0] * s.z, s.oy + a0[1] * s.z, s.ox + a1[0] * s.z, s.oy + a1[1] * s.z, ks[0].sz, color, 0.55f * fade * ks[0].fade, 0.35f + 0.65f * fade)
+                        d += seg
+                    }
+                }
+            }
+            trails.keys.retainAll(seen)
+        } else trails.clear()
+        for ((ks, p, hue) in drawn) {
+            val n = ks.size
+            val grow = if (!rc.pileBall) 1f else when (rc.dropBy) {
+                com.schwii.divvyrune.sound.Attr.FIXED -> 1f
+                com.schwii.divvyrune.sound.Attr.PILE -> Math.cbrt(n.toDouble()).toFloat().coerceIn(1f, max(1f, rc.pileMax))
+                else -> 1f + (max(1f, rc.pileMax) - 1f) * mean(ks, rc.dropBy)
+            }
+            val warm = if (rc.pileBall && rc.pileTint) (log2(n.toFloat()) / 4f).coerceIn(0f, 1f) else 0f
             run {
-                painter.marble(c, p[0], p[1], lay.size(g.from), fade)
-                marbleFlash(c, g.id, p[0], p[1], lay.size(g.from), now)
+                painter.marble(c, p[0], p[1], ks[0].sz, ks[0].fade, grow, warm, hue)
+                val heard = ks.maxByOrNull { s.marblePulses[it.id]?.at ?: -1f }!!
+                marbleFlash(c, heard.id, p[0], p[1], ks[0].sz * grow, now)
             }
         }
         if (rippling) drawWarped(out, frame!!, w, h)
         editor?.let { drawOverlays(out, it) }
     }
+
+    /** Each marble's trail: the points (in board cells) it has been drawn at lately, for the run [trailSim]. */
+    private val trails = HashMap<Int, ArrayDeque<FloatArray>>()
+    private val rollingAt = HashMap<Int, Float>()
+    private var trailSim: com.schwii.divvyrune.engine.Sim? = null
+    private var trailTick = 0
 
     /** The frame drawn flat before it ripples, cleared for this frame. */
     private var frame: Bitmap? = null
