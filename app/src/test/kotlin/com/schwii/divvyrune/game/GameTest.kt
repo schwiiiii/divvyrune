@@ -324,7 +324,7 @@ class GameTest {
         assertEquals("The text uses machine #abcdef without its build.", fresh.buildFromText("IR LR #abcdef.0"))
     }
 
-    @Test fun `an outdated machine moves to its level's newer build at Check`() {
+    @Test fun `an outdated machine moves to its level's newer build as the level opens`() {
         val store = MemoryStore()
         Saves(store).apply {
             // a worse solve of level 1 first, best at everything; then a better one
@@ -340,8 +340,9 @@ class GameTest {
         g.openBuilder(); g.updateDraft(LevelDef(listOf("1/2"), listOf("1/8", "3/8")))
         assertNull(g.buildFromText(".. IB\n.. TB\n.. #$old.1"))
         assertTrue(g.outdated(old))
-        assertTrue(check(g).verdict.solved)
+        g.openBuilder()
         val now = g.board.tiles.values.single { it.kind == Kind.MACHINE }.ref
+        assertTrue(check(g).verdict.solved)
         assertEquals(com.schwii.divvyrune.engine.machineOf(decodeGrid(straight).tiles!!).first, now)
         assertFalse(g.outdated(now!!))
     }
@@ -428,6 +429,7 @@ class GameTest {
         assertNull(g.buildFromText(quarter))
         g.board.speed = 1f
         repeat(40) { g.board.advance(200f) }
+        while (g.board.lock == null) g.board.advance(200f)
         assertTrue(g.score.tides.isNotEmpty())
         assertTrue("its exits are right", g.board.exitsRight)
         g.score.toggle("echo")
