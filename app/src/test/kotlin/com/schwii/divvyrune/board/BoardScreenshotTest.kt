@@ -88,14 +88,16 @@ class BoardScreenshotTest {
     }
 
     @Test fun pileExperiments() {
-        // the sound lab's experiments on Seventeenth's loops: piles strung out (the game's way), piles as one warm
+        // the sound lab's experiments on Seventeenth's loops: piles strung out, piles as one warm
         // drop, and marbles at their own speeds (slower after splitters, faster after convergers) mid-tick
         val code = ".. .. .. .. .. .. IB ..\n.. BR LR LR LR LB TB ..\n.. BT RB RL BL TB TB ..\n.. CT3 CL3 BL BT TB TB ..\nBR CT5 SB5 SL7 LT CR5 X LB\nRT RL SR7 CL5 RB SR7 TL TB\n.. RB ST6 RT X TL .. TB\n.. TB TR LR CR6 LR LR CR6\n.. TB .. .. .. .. .. .."
         val level = com.schwii.divvyrune.engine.levelNamed("Seventeenth")
+        // each shot from a plain board, so it shows its own experiment whatever the game's defaults are
+        val plain = com.schwii.divvyrune.sound.Recipe(pileBall = false, speedSplit = com.schwii.divvyrune.sound.Speed.OFF, speedJoin = com.schwii.divvyrune.sound.Speed.OFF, trailBy = com.schwii.divvyrune.sound.Attr.FIXED, trailLong = 0f, colourBy = com.schwii.divvyrune.sound.Attr.FIXED)
         fun state(r: com.schwii.divvyrune.sound.Recipe) = BoardState(level, decodeGrid(code).tiles!!, density).apply { z = 60 * density; recipe = r }
-        render(state(com.schwii.divvyrune.sound.Recipe()), 300, "board-piles-strung")
-        render(state(com.schwii.divvyrune.sound.Recipe(pileBall = true, pileTint = true)), 300, "board-piles-ball")
-        val speeds = com.schwii.divvyrune.sound.Recipe(speedSplit = com.schwii.divvyrune.sound.Speed.SLOW, speedJoin = com.schwii.divvyrune.sound.Speed.FAST)
+        render(state(plain), 300, "board-piles-strung")
+        render(state(plain.copy(pileBall = true, pileTint = true)), 300, "board-piles-ball")
+        val speeds = plain.copy(speedSplit = com.schwii.divvyrune.sound.Speed.SLOW, speedJoin = com.schwii.divvyrune.sound.Speed.FAST)
         val sped = state(speeds)
         assertTrue(sped.speeding)
         sped.fit(w.toFloat(), h.toFloat())

@@ -37,11 +37,14 @@ class SoundTest {
         }
     }
 
+    /** The default parts with [on] switched on, each playing its instrument: tests of a mechanism don't hang on the tuning. */
+    private fun parts(vararg on: Pair<Role, Inst>) = Recipe.PARTS + on.associate { (r, i) -> r to Recipe.PARTS.getValue(r).copy(on = true, inst = i) }
+
     /** The semitone above C a frequency sits on. */
     private fun pitchClass(f: Float): Int = Math.floorMod((12 * log2(f / 130.8128)).roundToInt(), 12)
 
     @Test fun `a build makes notes from what its marbles do`() {
-        val r = Run(ninths, levelNamed("Ninths"))
+        val r = Run(ninths, levelNamed("Ninths")).also { it.score.recipe = Recipe(parts = parts(Role.SPLIT to Inst.GLASS, Role.VANISH to Inst.KALIMBA, Role.APPEAR to Inst.TICK)) }
         val notes = (1..200).flatMap { r.tick(true) }
         assertTrue(notes.isNotEmpty())
         assertTrue("splits ring glass", notes.any { it.inst == Inst.GLASS })
@@ -112,8 +115,8 @@ class SoundTest {
         val dealt = ".. IB ..\nIR CB3 ..\n.. ST5 .."
         for ((code, name) in listOf(seventeenth to "Seventeenth", ninths to "Ninths", dealt to "Two streams")) {
             val run = Run(code, levelNamed(name))
-            run.score.recipe = Recipe(buildUp = false, parts = Recipe.PARTS + listOf(Role.GROW, Role.SCATTER, Role.CARRY, Role.RIGHT, Role.FOUND)
-                .associateWith { Recipe.PARTS.getValue(it).copy(on = true) })
+            run.score.recipe = Recipe(buildUp = false, parts = Recipe.PARTS + listOf(Role.GROW, Role.SCATTER, Role.CARRY)
+                .associateWith { Recipe.PARTS.getValue(it).copy(on = true) } + parts(Role.RIGHT to Inst.COWBELL, Role.FOUND to Inst.DRUM).filterKeys { it == Role.RIGHT || it == Role.FOUND })
             notes += (1..400).flatMap { t -> run.tick(t > 200).also { heard += run.score.flashes.map { it.role } } }
         }
         for (r in listOf(Role.GROW, Role.SCATTER, Role.CARRY)) assertTrue("$r in $heard", r in heard)
@@ -125,7 +128,7 @@ class SoundTest {
         val most = HashMap<PilePitch, Int>()
         for (p in PilePitch.entries) {
             val run = Run(seventeenth, levelNamed("Seventeenth"))
-            run.score.recipe = Recipe(buildUp = false, ensemble = false, pilePitch = p)
+            run.score.recipe = Recipe(buildUp = false, ensemble = false, pilePitch = p, parts = parts(Role.STACK to Inst.BELL))
             repeat(400) {
                 val bells = run.tick(false).filter { it.inst == Inst.BELL }
                 val piles = run.score.flashes.filter { it.role == Role.STACK && it.node >= 0 }.map { it.node }.distinct().size
@@ -169,8 +172,7 @@ class SoundTest {
         assertEquals("a dropped note never sounds", -1, firstSound(listOf(click(0.5f, 0.3f)), drop = true))
     }
 
-    @Test fun `a way out shows glass shards, and every sound's visuals come with its flashes`() {
-        assertTrue(Visual.SHARDS in Recipe().part(Role.VANISH).shows)
+    @Test fun `a way out's marble sounds at its way out`() {
         val r = Run(ninths, levelNamed("Ninths"))
         var vanished = 0
         repeat(200) {
@@ -220,9 +222,9 @@ class SoundTest {
             }
             return sounded to passes
         }
-        val (once, all) = heard(Recipe(splitEvery = false))
+        val (once, all) = heard(Recipe(splitEvery = false, parts = parts(Role.SPLIT to Inst.GLASS)))
         assertTrue("once a round: $once of $all", once in 1 until all)
-        val (every, all2) = heard(Recipe())
+        val (every, all2) = heard(Recipe(parts = parts(Role.SPLIT to Inst.GLASS)))
         assertEquals(all2, every)
     }
 
@@ -271,7 +273,7 @@ class SoundTest {
     }
 
     @Test fun `a splitter sounds once a round, when asked`() {
-        val r = Run(ninths, levelNamed("Ninths")).also { it.score.recipe = Recipe(splitEvery = false) }
+        val r = Run(ninths, levelNamed("Ninths")).also { it.score.recipe = Recipe(splitEvery = false, parts = parts(Role.SPLIT to Inst.GLASS)) }
         repeat(200) { r.tick(true) }
         var rounds = 0; var heard = 0
         repeat(90) {
@@ -292,7 +294,7 @@ class SoundTest {
             val run = Run(machines, levelNamed("Quarter back"))
             val sim = Sim(run.graph, run.level, speeds)
             val cycles = CycleFinder(sim).also { it.observe() }
-            run.score.recipe = Recipe(buildUp = false, accents = true, accentGain = 2f, ensemble = false, settle = false)
+            run.score.recipe = Recipe(buildUp = false, accents = true, accentGain = 2f, ensemble = false, settle = false, parts = parts(Role.SPLIT to Inst.GLASS))
             var crossed = 0; var heard = 0
             repeat(300) {
                 sim.step(); cycles.observe()
@@ -308,7 +310,7 @@ class SoundTest {
     }
 
     @Test fun `sounds and flashes come as the marble crosses the edge, halfway through its move`() {
-        val run = Run(ninths, levelNamed("Ninths")).also { it.score.recipe = Recipe(buildUp = false, humanize = 0f, strum = 0f, parts = Recipe.PARTS + listOf(Role.PAD, Role.BLOOM).associateWith { r -> Recipe.PARTS.getValue(r).copy(on = false) }) }
+        val run = Run(ninths, levelNamed("Ninths")).also { it.score.recipe = Recipe(buildUp = false, humanize = 0f, strum = 0f, parts = Recipe.PARTS + listOf(Role.PAD, Role.BLOOM, Role.BEAT).associateWith { r -> Recipe.PARTS.getValue(r).copy(on = false) }) }
         repeat(100) {
             val notes = run.tick(true)
             notes.forEach { assertEquals(0.5f / 3f, it.delay, 1e-4f) }
