@@ -98,7 +98,8 @@ class WirePainter : Painter() {
             Kind.BRIDGE -> {
                 route(p, x, y, z, opp(t.out), t.out); stroke(c, p, z, col)
                 val q = Path(); route(q, x, y, z, opp(t.inSide), t.inSide)
-                stroke(c, q, z, ground, width(z) * 3.2f)   // a gap where the other line passes over
+                // a gap where the other line passes over, cut square at the cell's edges so it never eats the neighbours' lines
+                line.strokeCap = Paint.Cap.BUTT; stroke(c, q, z, ground, width(z) * 3.2f); line.strokeCap = Paint.Cap.ROUND
                 stroke(c, q, z, col)
             }
             Kind.OUT -> {
