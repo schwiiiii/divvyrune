@@ -187,6 +187,7 @@ class Sim(private val g: Graph, val rates: List<Frac>, val speeds: SpeedRule? = 
         fun edge(it: Item, from: Int, t: Q) { if (t <= Q.ONE) cross += t to Cross(it.id, from, it.next, t.toDouble().toFloat(), it) }
         fun setOff(it: Item, from: Int, t: Q) {
             val to = it.next
+            it.went(paths, from, to, n[to].kind == Kind.OUT)   // as it sets off, so a marble leaving has its whole path when it crosses out
             if (n[to].kind == Kind.OUT) gh += Ghost(it.id, from, to, it, t.toDouble().toFloat())
             else hops += Hop(it.id, from, to, t.toDouble().toFloat())
             edge(it, from, t + HALF / it.speed)
@@ -221,7 +222,6 @@ class Sim(private val g: Graph, val rates: List<Frac>, val speeds: SpeedRule? = 
             m.pass++
             it.mt = tk
             it.steps++
-            it.went(paths, a, b, m.kind == Kind.OUT)
             val tf = e.t.toDouble().toFloat()
             if (m.kind == Kind.OUT) { m.sunk++; gone += it; it.track += Seg(tf, a, b, -2, 0f, 0f); continue }
             it.prev = a; it.pf = a; it.f = Q.ZERO; it.since = e.t
