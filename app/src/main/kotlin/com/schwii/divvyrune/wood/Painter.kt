@@ -289,7 +289,7 @@ open class Painter(private val labelFace: Typeface = Fonts.label, private val la
         text.textSize = z * 0.2f
         val w = max(z * 0.5f, text.measureText(label) + z * 0.2f); val h = z * 0.34f
         rect.set(tx - w / 2, ty - h / 2, tx + w / 2, ty + h / 2)
-        fill.color = when (tone) { ExitTone.OK -> Palette.stainOut; ExitTone.REST -> Palette.stainDump; ExitTone.BAD -> Palette.stainBad }
+        fill.color = when (tone) { ExitTone.OK -> Palette.stainOut; ExitTone.REST -> Palette.stainDump; ExitTone.BAD -> Palette.stainBad; ExitTone.COUNT -> Palette.stainCount }
         c.drawRoundRect(rect, h / 2, h / 2, fill)
         burnText(c, label, tx, ty, z * 0.2f, w)
     }
@@ -413,4 +413,5 @@ open class Painter(private val labelFace: Typeface = Fonts.label, private val la
 }
 
 /** How a way out's tag reads: it meets its output, it carries the rest, or it's not right yet. */
-enum class ExitTone { OK, REST, BAD }
+/** A way out's tag: right, carrying the rest, wrong, or still counting. */
+enum class ExitTone { OK, REST, BAD, COUNT }

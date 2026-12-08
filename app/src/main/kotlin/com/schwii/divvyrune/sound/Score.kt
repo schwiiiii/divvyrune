@@ -194,6 +194,13 @@ class Chord(val tones: IntArray, val right: Boolean, val label: String)
     val marbleFlash: Boolean = true,
     /** Ticks a second at the default speed. */
     val tempo: Float = 2.4525967f,
+    /**
+     * The count (not the sound, but tried here): off, the loop is heard come round before the next pass is counted;
+     * on, it's found before play, so the count runs over the first pass as soon as the build settles.
+     */
+    val countAhead: Boolean = false,
+    /** Seconds (at ×1) a build that never repeats plays before its shares lock on the exact solve. */
+    val lockWait: Float = 300f,
     /** Saturation and bit crush on the way out, 0 to 1. */
     val drive: Float = 0f,
     val crush: Float = 0f,

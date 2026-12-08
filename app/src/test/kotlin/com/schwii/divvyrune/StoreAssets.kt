@@ -166,7 +166,7 @@ class StoreAssets {
     @Test fun screenshot2Solved() {
         val g = game("One two four", oneTwoFour, 60f)
         compose.setContent { GameScreen(g, animate = false) }
-        compose.runOnIdle { g.startCheck(); g.board.finishCheck() }
+        compose.runOnIdle { g.board.runToLock(); g.stats() }
         shoot(2)
     }
 
@@ -182,7 +182,7 @@ class StoreAssets {
             "Quarter back" to ".. BT .. .. ..\n.. RT SB5 LB ..\nIR LR SL5 TB ..\n.. .. CB6 TL ..\n.. .. TR LR LR",
             "Sixth" to "IR LR LB BR LR\n.. RB ST7 SL5 ..\n.. TR CB7 TL ..\n.. RB TL .. ..\n.. TB .. .. ..",
             "One two four" to oneTwoFour,
-        )) Game(saves).apply { loadLevel(firstLevel + LEVELS.indexOf(levelNamed(name))); buildFromText(build); startCheck(); board.finishCheck() }
+        )) Game(saves).apply { loadLevel(firstLevel + LEVELS.indexOf(levelNamed(name))); buildFromText(build); board.runToLock(); stats() }
         val g = game("Eighths", null, 60f, saves = saves)
         compose.setContent { GameScreen(g, animate = false) }
         compose.runOnIdle { g.showLevels() }

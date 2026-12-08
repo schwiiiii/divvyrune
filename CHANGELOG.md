@@ -7,6 +7,12 @@ release (`1.0.0.3`); before 1.0.0 they were `0.9.N`. Plans for later releases ar
 
 First release.
 
+- No more Check: you listen. While a build settles its ways out show nothing; once its loop has come round, every
+  marble that leaves is counted (2/7: two of the seven so far left here) for one more loop, and then the shares lock,
+  green where they're right. A right lock is the solve: the music resolves, the best is kept and the button becomes
+  Stats. Rates in, shares out: inputs keep their rates; outputs and targets are shares of the marbles leaving.
+- The level builder saves with its own Save button, once the build locks right.
+
 - Six lessons come first (T1–T6): drawing a belt, dropping a splitter, turning it, closing a side, joining with a
   converger and crossing with a bridge. A finger shows where to drag and the piece it makes shows faint on the board.
   New players start on T1; a lesson's build never becomes a machine.
@@ -19,7 +25,7 @@ First release.
 - Marbles enter and leave on the sides of the build: an input stays where you put it, touching the build's edge, and
   feeds the first piece in its row or column (anywhere else it says why it can't feed); whatever points out of the
   build with a clear line to the edge leaves there. Each side takes one input or one way out, so a build has at most four; what no output needs leaves on a side of its own. Outputs ask
-  for rates and Check matches them to the ways out.
+  for shares and the ways out are matched to them.
 - An empty board shows a dashed start cell: an input dropped beside it faces into it, ready for the first piece.
 - Splitters and convergers can close sides: drag along a join or belt again to undo it, and drag a splitter's side
   out to the edge to open or close it.
@@ -75,8 +81,8 @@ First release.
 - A build needs at least two pieces to pass; levels a single piece could solve are gone.
 - Machines: a level's best builds (fewest pieces, smallest area) become machines you can place in other
   levels as a single piece, from the Machines button in the tray. A machine keeps the sides it was built with and
-  turns like any piece; every piece inside counts. When its level gets a better build (or an equally good newer one) it shows an amber dot, and the
-  next Check moves it to the new build if the sides still match. A level can't be solved with its own machine.
+  turns like any piece; every piece inside counts. When its level gets a better build (or an equally good newer one) it shows an amber dot, and
+  opening the level moves it to the new build if the sides still match. A level can't be solved with its own machine.
 - A machine shows its whole build inside its cell and marbles run through it in view. Only builds whose inputs and
   outputs line up across the middle (left and right on one row, top and bottom in one column) become machines, so
   their lines meet the middle of each side, straight on to the lines around them.
@@ -95,24 +101,24 @@ First release.
 - Levels solved before machines arrived offer their solutions as machines too.
 - Build codes name machines by a hash of their build and carry those builds with them, so a shared code builds
   anywhere and adds its machines to yours.
-- Every rate is in marbles per tick: inputs, targets, readouts and Check all use it.
+- Every input rate is in marbles per tick.
 - Inputs send 1, a marble every tick, so divisions read plainly (1 in, 1/4 and 3/4 out). Pieces carry as much as
   reaches them, so loops and joined inputs can run over 1 without splitting first. Two streams is now 1 + 1/2 into
   3/4 and 3/4; Swap 2/3 + 1 into 5/6 and 5/6.
-- Each way out's tag shows what actually leaves there, red until it meets an output (or carries exactly the rest).
+- Each way out's tag shows its share of what leaves, red once locked unless it meets an output (or carries exactly the rest).
 - Machine cards say what goes in and what comes out (1 → 1/4 · 3/4), and so does tapping a placed machine.
 - Walnut and maple blocks: belts, splitters, convergers and bridges, as many as you like; loops allowed.
-- Check works out every block's exact share as a fraction, then runs the build for 3000 ticks and measures it.
+- Every block's exact share is worked out as a fraction (tap it to see), and the ways out are counted as the build plays.
 - Two metrics for every solve, each with its own best: pieces (every cell but the inputs) and footprint (the
   area of the rectangle around the machine, so 3×5 beats 4×4). Improving one can cost the other. Each metric's histogram compares your build with 100 solutions the solver found for the level.
 - The step counter counts through the machine's cycle (step 3 of 18) once it settles, instead of growing forever.
 - Levels shown as numbered cards: solved ones outlined green with their solution, started ones with the build so far.
   The sheet opens at the level you're on.
 - Level builder: set up to three inputs' rates, up to three targets and whether 3-way splits are allowed (or let Surprise me
-  pick a target), build a solution, and once it passes Check save it to Your levels to play again. A saved level
+  pick a target), build a solution, and once it locks right save it to Your levels to play again. A saved level
   opens on its solution, solved, and that solution is a machine for other levels.
 - A build behaves the same however its pieces were placed, and the same after the app restarts.
-- Live readouts: the input's rate and each output's measured share, with sparklines.
+- Live readouts: the input's rate and each output's counted share, with sparklines.
 - Marbles never wait: a cell holds as many as reach it, so nothing jams. Marbles that meet travel on together, a
   splitter deals a pile out in turns, and where marbles meet is the build's rhythm: lay the same pieces out
   differently and it plays differently. Pause and Step one tick at a time; tap a piece for the most marbles it has

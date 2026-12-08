@@ -133,10 +133,10 @@ private fun ColumnScope.ResultSheet(game: Game, r: Sheet.Result) {
     Title(title, if (v.solved) Out else Src)
     if (v.rows.isNotEmpty()) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            TableRow(listOf("out", "exact", "target", "measured"), null, header = true)
+            TableRow(listOf("out", "share", "target"), null, header = true)
             for (row in v.rows) {
                 TableRow(
-                    listOf(LETTERS[row.id].toString(), row.exact.toString(), row.target?.toString() ?: "–", if (row.measured.isNaN()) "–" else f3(row.measured)),
+                    listOf(LETTERS[row.id].toString(), row.exact.toString(), row.target?.toString() ?: "–"),
                     if (row.target == null) null else row.ok,
                 )
             }
@@ -161,7 +161,6 @@ private fun ColumnScope.ResultSheet(game: Game, r: Sheet.Result) {
     Buttons {
         SheetButton("Keep building") { game.closeSheet() }
         if (r.next) SheetButton("Next level", go = true) { game.loadLevel(game.levelIndex + 1) }
-        if (r.save) SheetButton("Save level", go = true) { game.saveCustom() }
     }
 }
 

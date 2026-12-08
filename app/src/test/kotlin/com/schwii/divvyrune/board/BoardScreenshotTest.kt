@@ -184,18 +184,4 @@ class BoardScreenshotTest {
         }
     }
 
-    @Test fun checkKeepsOneCellATick() {
-        // with marble speeds on, Check still runs the puzzle's own rule, and live play goes back to the speeds after
-        val code = ".. BT .. .. .. ..\n.. RT BL .. .. ..\n.. BR CT6 BR LR LR\n.. RT SB7 SL7 LB ..\nRL BL BT CB6 TL ..\n.. RT X TL .. ..\n.. .. IT .. .. .."
-        val s = BoardState(com.schwii.divvyrune.engine.levelNamed("Ninths"), decodeGrid(code).tiles!!, density)
-        s.recipe = com.schwii.divvyrune.sound.Recipe(speedSplit = com.schwii.divvyrune.sound.Speed.SLOW)
-        assertTrue(s.speeding)
-        var verdictSim: com.schwii.divvyrune.engine.Sim? = null
-        s.onCheckDone = { _, _ -> verdictSim = s.sim }
-        s.startCheck()
-        assertTrue(!s.speeding)
-        s.finishCheck()
-        assertTrue(verdictSim?.speeds == null)
-        assertTrue(s.speeding)
-    }
 }

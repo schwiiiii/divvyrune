@@ -4,7 +4,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.schwii.divvyrune.engine.CHECK_TICKS
 import com.schwii.divvyrune.engine.Cell
 import com.schwii.divvyrune.engine.CycleFinder
 import com.schwii.divvyrune.engine.Graph
@@ -13,10 +12,13 @@ import com.schwii.divvyrune.engine.LETTERS
 import com.schwii.divvyrune.engine.Level
 import com.schwii.divvyrune.engine.NONE
 import com.schwii.divvyrune.engine.Sim
-import com.schwii.divvyrune.engine.Snapshot
+import com.schwii.divvyrune.engine.Cycle
+import com.schwii.divvyrune.engine.Q
+import com.schwii.divvyrune.engine.Verdict
+import com.schwii.divvyrune.engine.exitRatios
+import com.schwii.divvyrune.engine.judgeCount
 import com.schwii.divvyrune.engine.Solution
 import com.schwii.divvyrune.engine.Tiles
-import com.schwii.divvyrune.engine.WARM_TICKS
 import com.schwii.divvyrune.engine.assignOutputs
 import com.schwii.divvyrune.engine.buildGraph
 import com.schwii.divvyrune.engine.MachineLib
@@ -31,7 +33,12 @@ import com.schwii.divvyrune.wood.ExitTone
 class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: MachineLib = MachineLib.EMPTY) {
     /** The machines builds here may use. */
     var lib = lib
-        set(v) { field = v; rebuild() }
+        set(v) {
+            val was = field; field = v
+            // machines are named by their builds, so new ones change nothing already placed: only a machine that
+            // was missing (or changed) means building again
+            if (tiles.values.any { it.kind == Kind.MACHINE && it.ref != null && was.defs[it.ref] != v.defs[it.ref] }) rebuild()
+        }
     /** Whether a machine is an older build of its level (shown on its block). */
     var outdated: (String) -> Boolean = { false }
     /** The label of the level a machine solves ("05", "C2"), if known. */
@@ -71,14 +78,27 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
 
     /** Node index of the way out each final output A, B, C takes, or -1 when none does (see [assignOutputs]). */
     var outNode = IntArray(0); private set
-    /** Each final output's measured share of the input, sampled as the simulation runs: the readout sparklines. */
+    /** Each final output's share of the marbles counted so far, sampled while the count runs: the readout sparklines. */
     var hist = List(0) { ArrayDeque<Float>() }; private set
 
-    /** A Check in progress: the simulation restarts and runs [CHECK_TICKS] fast, measured after [WARM_TICKS]. */
-    var checking by mutableStateOf(false); private set
-    private var w0: Snapshot? = null
-    /** Called when a Check run ends, with the snapshots bounding its measuring window. */
-    var onCheckDone: ((Snapshot?, Snapshot) -> Unit)? = null
+    /**
+     * The count. Nothing shows while the build settles; then every marble that leaves counts towards each way out's
+     * share ("2/7": two of the seven marbles that left so far left here), for one whole loop, and then the shares lock
+     * ([lock]): that's when a build is solved. Live, the loop is heard first ([CycleFinder] spots it as it comes round
+     * again) and the next one is counted; with [com.schwii.divvyrune.sound.Recipe.countAhead] the loop is found
+     * before play and its first pass counted. A build that doesn't repeat within
+     * [com.schwii.divvyrune.sound.Recipe.lockWait] seconds (at ×1) locks on the exact solve instead.
+     */
+    class Lock(val tick: Int, val ratios: Map<Int, Q>, val verdict: Verdict)
+    var lock by mutableStateOf<Lock?>(null); private set
+    /** Each node's marbles out when the count began, and the tick it began; null before. */
+    private var base: IntArray? = null
+    private var baseTick = -1
+    /** The loop found before play (with countAhead), or null. */
+    private var aheadCycle: Cycle? = null
+    /** Called when the shares lock, with the verdict. */
+    var onLock: ((Verdict) -> Unit)? = null
+
     /** Called after every tick of live play (not Check's), for the sound. */
     var onLiveTick: (() -> Unit)? = null
     /**
@@ -156,8 +176,8 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
     /** The flange heads for [amount] (0–1), sweeping at [hz]. */
     fun warbleTo(amount: Float, hz: Float) { warbleTarget = amount.coerceIn(0f, 1f); warbleHz = hz }
 
-    /** Every target has a way out and every way out is right: the build's exits all meet their targets. */
-    var exitsRight = false; private set
+    /** The shares have locked right: every target has a way out meeting it, and the build is solved. */
+    val exitsRight get() = lock?.verdict?.solved == true
 
     /** The view's size in pixels, once laid out. */
     var viewW = 0f; private set
@@ -168,7 +188,10 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
      * change restarts the run) and piles drawn as one drop.
      */
     var recipe = com.schwii.divvyrune.sound.Recipe()
-        set(v) { val was = speedRule(field); field = v; if (speedRule(v) != was && ::sim.isInitialized && !checking) restartSim() }
+        set(v) {
+            val was = field; field = v
+            if ((speedRule(v) != speedRule(was) || v.countAhead != was.countAhead) && ::sim.isInitialized) restartSim()
+        }
 
     private fun speedRule(r: com.schwii.divvyrune.sound.Recipe): com.schwii.divvyrune.engine.SpeedRule? {
         fun dir(s: com.schwii.divvyrune.sound.Speed) = when (s) { com.schwii.divvyrune.sound.Speed.SLOW -> -1; com.schwii.divvyrune.sound.Speed.FAST -> 1; else -> 0 }
@@ -206,14 +229,12 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
 
     init { rebuild() }
 
-    fun setBuild(level: Level, tiles: Tiles) { this.level = level; this.tiles = tiles; checking = false; rebuild() }
+    fun setBuild(level: Level, tiles: Tiles) { this.level = level; this.tiles = tiles; rebuild() }
 
     fun rebuild() {
         graph = buildGraph(tiles, level, lib)
         sol = solve(graph, level)
         restartSim()
-        exitsRight = sol.ok && graph.errCount == 0 && graph.exits.isNotEmpty() && outNode.all { it >= 0 } &&
-            graph.exits.all { exitTag(it).second != ExitTone.BAD }
         version++
     }
 
@@ -221,7 +242,7 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
     lateinit var cycles: CycleFinder; private set
 
     private fun restartSim() {
-        sim = Sim(graph, level, if (checking) null else speedRule(recipe)).also { it.paths = !checking }
+        sim = Sim(graph, level, speedRule(recipe)).also { it.paths = true }
         cycles = CycleFinder(sim).also { it.observe() }
         flipperAngles.clear()
         acc = 0f
@@ -229,36 +250,79 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
         hist = List(level.out.size) { ArrayDeque() }
         piecePulses.clear(); marblePulses.clear(); bursts.clear(); glows.clear()
         stepMs = STEP_MS
+        lock = null; base = null; baseTick = -1
+        aheadCycle = if (recipe.countAhead && countable) {
+            val s = sim.copy(); val f = CycleFinder(s, waitTicks).also { it.observe() }
+            while (f.cycle == null && s.tick < waitTicks) { s.step(); f.observe() }
+            f.cycle
+        } else null
         halt(false)
+        countStep()
     }
 
-    fun startCheck() {
-        checking = true   // first, so the run takes one cell a tick whatever the speed experiment says
-        restartSim()
-        warbleTarget = 0f   // Check is silent
-        w0 = null
+    /** Whether the build can be counted: every input placed, nothing to fix, and an exact solve. */
+    val countable get() = sol.ok && graph.errCount == 0 && level.inputs.indices.all { k -> graph.nodes.any { it.kind == Kind.SRC && it.inputId == k } }
+
+    /** Whether everything the inputs send leaves the build (by the exact solve): no dead end piles marbles up. */
+    private val nothingPiles get() = graph.exits.fold(Q.ZERO) { a, e -> a + sol.flow[e] } == level.totalInput
+
+    /** How many ticks a build that never repeats plays before it locks on the exact solve. */
+    private val waitTicks get() = (recipe.lockWait * recipe.tempo).toInt().coerceIn(1, com.schwii.divvyrune.engine.MAX_CYCLE_TICKS)
+
+    /** The loop the count goes by: found before play, or heard by [finder]. */
+    private fun loopFor(finder: CycleFinder?) = if (recipe.countAhead) aheadCycle else finder?.cycle
+
+    /** The ticks the count starts and locks at, for loop [c]: its first pass known ahead, else the pass after it's heard. */
+    private fun planOf(c: Cycle) = if (recipe.countAhead) c.start to c.start + c.length else c.start + c.length to c.start + 2 * c.length
+
+    /** The tick the shares lock at, as far as [finder] (or the loop found ahead) can tell yet; null: not known yet. */
+    private fun lockTickBy(finder: CycleFinder?, tick: Int): Int? = loopFor(finder)?.let { planOf(it).second } ?: waitTicks.takeIf { tick >= it }
+
+    /** After a live tick: the count starts, or locks, when it's due. */
+    private fun countStep() {
+        if (lock != null || !countable) return
+        val c = loopFor(cycles)
+        if (c != null) {
+            val (from, _) = planOf(c)
+            if (base == null && sim.tick >= from) { base = IntArray(sim.n.size) { sim.n[it].sunk }; baseTick = sim.tick }
+            if (base != null && sim.tick >= baseTick + c.length) lockNow(IntArray(sim.n.size) { sim.n[it].sunk - base!![it] })
+        } else if (sim.tick >= waitTicks) lockNow(null)
     }
 
-    /** One Check tick; ends the run after the last. */
-    private fun checkStep() {
-        step()
-        if (sim.tick == WARM_TICKS) w0 = sim.snap()
-        if (sim.tick % 25 == 0) sampleHist()
-        if (sim.tick >= CHECK_TICKS) {
-            checking = false
-            onCheckDone?.invoke(w0, sim.snap())
-            if (speedRule(recipe) != null) restartSim()   // live play goes back to the marbles' own speeds
-        }
+    private fun lockNow(left: IntArray?) {
+        val v = judgeCount(graph, level, sol, left)
+        lock = Lock(sim.tick, exitRatios(graph, level, sol, left), v)
+        onLock?.invoke(v)
     }
 
-    /** Runs the Check in progress to its end at once. */
-    fun finishCheck() { while (checking) checkStep(); frame++ }
+    /** Runs the build silently until its shares lock (or [maxTicks] pass): for tests and previews. */
+    fun runToLock(maxTicks: Int = com.schwii.divvyrune.engine.MAX_CYCLE_TICKS) {
+        val end = sim.tick + maxTicks
+        while (lock == null && countable && sim.tick < end) { step(); if (sim.tick % 8 == 0) sampleHist(); liveTick() }
+        frame++
+    }
+
+    /**
+     * Whether the way out at node [e] is right at tick [tick] of the sound's run: never before the shares lock, then
+     * as the exact solve says (the count over a loop always agrees with it).
+     */
+    fun rightAt(e: Int, tick: Int): Boolean {
+        if (!countable) return false
+        val due = lockTickBy(if (::soundCycles.isInitialized) soundCycles else cycles, tick) ?: return false
+        if (tick < due) return false
+        if (loopFor(if (::soundCycles.isInitialized) soundCycles else cycles) == null && !nothingPiles) return false
+        val r = exitRatios(graph, level, sol, null)[e] ?: return false
+        return toneOf(e, r) != ExitTone.BAD
+    }
 
     private fun sampleHist() {
-        if (sim.tick == 0) return
+        val b = base ?: return
+        if (lock != null) return
+        val total = graph.exits.sumOf { sim.n[it].sunk - b[it] }
+        if (total == 0) return
         hist.forEachIndexed { id, h ->
             val i = outNode[id]
-            h.addLast(if (i >= 0) sim.n[i].sunk.toFloat() / sim.tick else 0f)
+            h.addLast(if (i >= 0) (sim.n[i].sunk - b[i]).toFloat() / total else 0f)
             if (h.size > HIST) h.removeFirst()
         }
     }
@@ -308,10 +372,7 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
         val dt = dtMs.coerceAtMost(100f) / 1000f
         warble += (warbleTarget - warble) * (1 - kotlin.math.exp(-dt / 0.5f))
         warblePhase = (warblePhase + warbleHz * dt) % 1.0
-        if (checking) {
-            repeat(40) { if (checking) checkStep() }
-            alpha = 1f
-        } else if (playing) {
+        if (playing) {
             val tickMs = 1000f / (ticksPerSecond * speed)
             acc += dtMs.coerceAtMost(100f)
             while (acc >= tickMs) { acc -= tickMs; step(); if (sim.tick % 8 == 0) sampleHist(); liveTick() }
@@ -325,7 +386,7 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
 
     /** While paused: one tick on, animated. */
     fun stepOnce() {
-        if (checking || playing) return
+        if (playing) return
         acc = 0f
         step()
         if (sim.tick % 8 == 0) sampleHist()
@@ -338,6 +399,7 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
     fun step() {
         sim.step()
         cycles.observe()
+        countStep()
         if (speeding) return   // marbles at their own speeds carry their own paths
         sim.n.forEachIndexed { i, sn ->
             for (it in sn.items) {
@@ -369,11 +431,8 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
     /** Input [k]'s measured rate so far (marbles per tick), or null before the first tick. */
     fun inputRate(k: Int): Double? = if (sim.tick > 0) sim.emittedBy.getOrElse(k) { 0 }.toDouble() / sim.tick else null
 
-    /** Final output [id]'s measured rate so far (marbles per tick), or null before anything is measured. */
-    fun measured(id: Int): Double? {
-        val i = outNode.getOrElse(id) { -1 }
-        return if (i >= 0 && sim.tick > 0) sim.n[i].sunk.toDouble() / sim.tick else null
-    }
+    /** Final output [id]'s tag: its share counted so far, locked, or null while the build settles (see [exitTag]). */
+    fun outTag(id: Int): Pair<String, ExitTone>? = outNode.getOrElse(id) { -1 }.takeIf { it >= 0 }?.let { exitTag(it) }
 
     /** The label burned onto an input block. */
     fun labelOf(i: Int): String? {
@@ -387,19 +446,26 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
     fun exitName(i: Int): String = outNode.indexOf(i).let { if (it < 0) "rest" else LETTERS[it].toString() }
 
     /**
-     * The tag on way out [i]: what actually leaves there ("1/4"; "?" without an exact solve),
-     * and whether that's right: it meets the output it serves, or it's the one way out carrying exactly the rest.
+     * The tag on way out [i]: nothing while the build settles; while the count runs, how many of the marbles that
+     * left so far left here ("2/7"); once locked, its share ("1/4"), and whether that's right: it meets its output's
+     * target share, or it's the one way out carrying exactly the rest. "?" for a build that can't run.
      */
-    fun exitTag(i: Int): Pair<String, ExitTone> {
-        if (!sol.ok) return "?" to ExitTone.BAD
-        val f = sol.flow[i]
+    fun exitTag(i: Int): Pair<String, ExitTone>? {
+        if (!countable) return "?" to ExitTone.BAD
+        lock?.let { l -> val r = l.ratios[i] ?: Q.ZERO; return r.toString() to toneOf(i, r) }
+        val b = base ?: return null
+        return "${sim.n[i].sunk - b[i]}/${graph.exits.sumOf { sim.n[it].sunk - b[it] }}" to ExitTone.COUNT
+    }
+
+    /** Whether share [r] at way out [i] is right: its output's target share, or exactly the rest's on the one way out left. */
+    private fun toneOf(i: Int, r: Q): ExitTone {
+        val total = level.totalInput
         val id = outNode.indexOf(i)
-        val tone = when {
-            id >= 0 -> if (level.out[id].let { it == null || it.q == f }) ExitTone.OK else ExitTone.BAD
-            graph.exits.count { it !in outNode } == 1 && f == level.rest && !f.isZero -> ExitTone.REST
+        return when {
+            id >= 0 -> if (level.out[id].let { it == null || it.q / total == r }) ExitTone.OK else ExitTone.BAD
+            graph.exits.count { it !in outNode } == 1 && !level.rest.isZero && level.rest / total == r -> ExitTone.REST
             else -> ExitTone.BAD
         }
-        return f.toString() to tone
     }
 
     companion object {

@@ -17,7 +17,6 @@ import com.schwii.divvyrune.engine.Lesson
 import com.schwii.divvyrune.engine.Level
 import com.schwii.divvyrune.engine.randomTarget
 import com.schwii.divvyrune.engine.Metrics
-import com.schwii.divvyrune.engine.Snapshot
 import com.schwii.divvyrune.engine.Verdict
 import com.schwii.divvyrune.engine.decodeGrid
 import com.schwii.divvyrune.engine.fitsLevel
@@ -40,10 +39,10 @@ private const val SOUND_MARGIN = 0.06f
 /** The sheet over the game, if any. */
 sealed interface Sheet {
     /**
-     * A Check's verdict with the build's score and the level's best (updated if this run solved it); [next] offers
-     * the next level, [save] (in the builder, once solved) saving the design as a custom level.
+     * The stats: the verdict when the shares locked (or why the build can't run yet), with the build's score and the
+     * level's best (updated if it solved it); [next] offers the next level.
      */
-    class Result(val verdict: Verdict, val metrics: Metrics, val best: Best?, val next: Boolean, val save: Boolean = false) : Sheet
+    class Result(val verdict: Verdict, val metrics: Metrics, val best: Best?, val next: Boolean) : Sheet
     data object Levels : Sheet
     data object Text : Sheet
     /** The builder's settings: input rate, targets, 3-way splits. */
@@ -58,7 +57,7 @@ sealed interface Sheet {
 }
 
 /**
- * The game around the board: which level is open, its saved build and best scores, Check, the sheets, and the
+ * The game around the board: which level is open, its saved build and best scores, the lock and stats, the sheets, and the
  * level builder. The levels are the numbered ones, then the player's custom levels, then the builder.
  * Every change to the build is saved at once.
  */
@@ -130,8 +129,7 @@ class Game(
     init {
         Look.wire = saves.look == "wire"
         editor.onChange = { saves.putBuild(level.name, board.tiles) }
-        editor.locked = { board.checking }
-        board.onCheckDone = { w0, w1 -> finishCheck(w0, w1) }
+        board.onLock = { onLock(it) }
         score.setHolds(saves.runes(level.name))
         score.onHolds = { saves.putRunes(level.name, it) }
         board.onLiveTick = { tickSound() }
@@ -215,7 +213,7 @@ class Game(
             board.stepSound()
             val k = board.soundSim.tick
             val notes = score.tick(board.soundSim, board.graph, board.level, board.soundCycles.cycle, maxOf(1, levelIndex - firstLevel + 1), LEVELS.size,
-                { pretend ?: (board.exitTag(it).second != com.schwii.divvyrune.wood.ExitTone.BAD) }, Look.wire,
+                { pretend ?: board.rightAt(it, k) }, Look.wire,
                 tickS, ahead = (k - board.sim.tick) * tickS - board.lateSeconds)
             if (heard) board.flashAt(k, score.flashes)   // only what's heard flashes
             if (synth != null) { if (heard) synth.play(notes, score.mix) else synth.steer(score.mix) }
@@ -247,6 +245,7 @@ class Game(
         editor.reset()
         score.setHolds(saves.runes(levelAt(i).name))
         board.setBuild(levelAt(i), buildOf(i))
+        updateMachines()
         board.refit()
     }
 
@@ -275,9 +274,12 @@ class Game(
         updateDraft(LevelDef(listOf("1/1"), listOf(f.toString())))
     }
 
-    /** Saves the builder's design as a custom level, once its current build has passed Check. */
+    /** Whether the builder's design can be saved: its build on the board has locked right, and the design holds. */
+    val canSave get() = inBuilder && board.exitsRight && draft.problem() == null
+
+    /** Saves the builder's design as a custom level, once its build on the board has locked right. */
     fun saveCustom(): CustomLevel? {
-        if (!inBuilder || saves.level(BUILDER).solution == null || draft.problem() != null) return null
+        if (!canSave) return null
         val c = saves.addCustom(draft, saves.level(BUILDER).build)
         customs = saves.custom
         levelIndex = builderIndex   // the builder moves along one place as the list grows
@@ -301,33 +303,38 @@ class Game(
         sheet = if (sheet == Sheet.Levels) Sheet.Levels else sheet
     }
 
-    // ---------- check ----------
+    // ---------- the lock and the stats ----------
 
-    /** Check: a build with structural problems gets its reasons at once; otherwise the simulation runs first. */
-    fun startCheck() {
-        if (board.checking) return
-        editor.cancel()
-        updateMachines()
-        val pre = judge(board.graph, level, board.sol)
-        if (pre.reasons.isNotEmpty() && (pre.rows.isEmpty() || !board.sol.ok)) { showResult(pre); return }
-        board.startCheck()
-    }
+    /** The stats from the last lock, for the Stats button. */
+    private var lastStats: Sheet.Result? = null
 
-    private fun finishCheck(w0: Snapshot?, w1: Snapshot) = showResult(judge(board.graph, level, board.sol, w0, w1))
-
-    private fun showResult(v: Verdict) {
+    /** The build's shares locked: the result is recorded (a solve, a best, a machine) and kept for Stats. */
+    private fun onLock(v: Verdict) {
         val m = metricsOf(board.tiles, board.lib)
         val best = saves.recordCheck(level.name, m, v.solved, machine = !level.lesson)
         if (v.solved) board.lib = saves.lib
-        sheet = Sheet.Result(v, m, best, next = v.solved && levelIndex < firstCustom - 1, save = v.solved && inBuilder && draft.problem() == null)
+        lastStats = Sheet.Result(v, m, best, next = v.solved && levelIndex < firstCustom - 1)
+    }
+
+    /**
+     * The Check / Stats button. Once the shares have locked, the stats; before, a build that can't run gets its
+     * reasons, and one that can is listened to until it locks.
+     */
+    fun stats() {
+        editor.cancel()
+        if (board.lock != null) { lastStats?.let { sheet = it }; return }
+        val pre = judge(board.graph, level, board.sol)
+        if (pre.reasons.isNotEmpty() && (pre.rows.isEmpty() || !board.sol.ok)) {
+            sheet = Sheet.Result(pre, metricsOf(board.tiles, board.lib), saves.best(level.name), next = false)
+        } else editor.say("Listen: the ways out lock after one loop")
     }
 
     // ---------- sheets ----------
 
-    fun showLevels() { if (!board.checking) sheet = Sheet.Levels }
+    fun showLevels() { sheet = Sheet.Levels }
     fun showText() { sheet = Sheet.Text }
-    fun showBuilder() { if (inBuilder && !board.checking) sheet = Sheet.Builder }
-    fun showMachines() { if (!board.checking) sheet = Sheet.Machines }
+    fun showBuilder() { if (inBuilder) sheet = Sheet.Builder }
+    fun showMachines() { sheet = Sheet.Machines }
     fun showSettings() { sheet = Sheet.Settings }
     fun showRunes() { sheet = Sheet.Runes }
 
@@ -391,7 +398,7 @@ class Game(
     }
 
     /**
-     * Before a Check, each outdated machine moves to the build that is now its level's best at what it was best at,
+     * As a level opens, each outdated machine moves to the build that is now its level's best at what it was best at,
      * when that build has the same sides; one whose sides changed stays as it was.
      */
     private fun updateMachines() {

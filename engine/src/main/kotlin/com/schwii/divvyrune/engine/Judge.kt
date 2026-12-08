@@ -80,6 +80,51 @@ fun judge(g: Graph, level: Level, sol: Solution, w0: Snapshot? = null, w1: Snaps
     return Verdict(reasons.isEmpty(), reasons, rows)
 }
 
+/**
+ * Each way out's share of the marbles leaving the build: from [left], the marbles each node let out over one whole
+ * loop, or, without it (a build that never repeats), from the exact solve, as a share of what the inputs send.
+ */
+fun exitRatios(g: Graph, level: Level, sol: Solution, left: IntArray?): Map<Int, Q> {
+    if (left != null) {
+        val total = g.exits.sumOf { left[it].toLong() }
+        return g.exits.associateWith { if (total == 0L) Q.ZERO else Q.of(left[it].toLong(), total) }
+    }
+    if (!sol.ok || level.totalInput.isZero) return g.exits.associateWith { Q.ZERO }
+    return g.exits.associateWith { sol.flow[it] / level.totalInput }
+}
+
+/**
+ * The verdict when a build's shares lock: each output's counted share ([left]: the marbles each node let out over one
+ * whole loop; null for a build that never repeats, judged on the exact solve) against its target's share of what
+ * the inputs send. Rows carry shares, not rates.
+ */
+fun judgeCount(g: Graph, level: Level, sol: Solution, left: IntArray?): Verdict {
+    val pre = judge(g, level, sol)
+    if (pre.reasons.isNotEmpty() && (pre.rows.isEmpty() || !sol.ok)) return pre
+    val reasons = mutableListOf<String>()
+    val rows = mutableListOf<Row>()
+    val total = level.totalInput
+    val ratio = exitRatios(g, level, sol, left)
+    val assigned = assignOutputs(g, level, sol)
+    level.out.forEachIndexed { id, tg ->
+        val i = assigned[id]
+        if (i < 0) {
+            if (tg != null) reasons += "Output ${LETTERS[id]} has no belt leaving the build. Lead one out to a free side."
+            return@forEachIndexed
+        }
+        val got = ratio[i] ?: Q.ZERO
+        val want = tg?.q?.div(total)
+        val ok = want == null || got == want
+        rows += Row(id, got, want, got.toDouble(), ok)
+        if (!ok) reasons += "Output ${LETTERS[id]} gets $got of the marbles. It needs $want."
+    }
+    if (left == null && g.exits.fold(Q.ZERO) { a, e -> a + sol.flow[e] } != total) reasons += "Marbles pile up inside the build: some never leave."
+    val rest = g.exits.count { it !in assigned }
+    if (rest > 1) reasons += "$rest belts leave the build with what no output needs. Join them with a converger: the rest leaves on one side."
+    if (!level.lesson && g.nodes.filter { it.kind != Kind.SRC && it.kind != Kind.OUT }.map { it.cell }.distinct().size == 1) reasons += "A machine needs at least two pieces."
+    return Verdict(reasons.isEmpty(), reasons, rows)
+}
+
 /** Runs the full Check: exact solve plus CHECK_TICKS of simulation measured after WARM_TICKS. */
 fun check(g: Graph, level: Level): Verdict {
     val sol = solve(g, level)

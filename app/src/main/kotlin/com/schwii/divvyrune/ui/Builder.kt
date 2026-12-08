@@ -64,7 +64,7 @@ fun ColumnScope.BuilderSheet(game: Game) {
     }
     d.problem()?.let { Text(it, style = Body, color = Bad, fontSize = 14.sp) }
     Text(
-        "Build a solution and press Check. Once it passes, you can save the level; it joins your levels.",
+        "Build a solution and listen until its shares lock. Once it locks right, press Save; the level joins your levels.",
         style = Body, color = Dim, fontSize = 13.sp,
     )
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
