@@ -8,6 +8,7 @@ import com.schwii.divvyrune.engine.Kind
 import com.schwii.divvyrune.engine.Level
 import com.schwii.divvyrune.engine.NONE
 import com.schwii.divvyrune.engine.Sim
+import com.schwii.divvyrune.engine.route
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cbrt
@@ -104,9 +105,9 @@ enum class Speed { OFF, SLOW, FAST }
  * What the board shows when a sound plays: the piece pulsing ([PULSE]), a ring rippling out from the marble like a
  * drop ([RIPPLE]), a soft light ([GLOW]), a thin shockwave ring ([RING]), glass shards flying out ([SHARDS]), paint
  * thrown out in drops that land and fade ([SPLATTER]), electric sparks crackling out ([SPARKS]). Bursts fly the way
- * the marble was going.
+ * the marble was going. [PATH] (way out only) lights the whole way the marble came, in its colour, fading.
  */
-enum class Visual { PULSE, RIPPLE, GLOW, RING, SHARDS, SPLATTER, SPARKS }
+enum class Visual { PULSE, RIPPLE, GLOW, RING, SHARDS, SPLATTER, SPARKS, PATH }
 
 /** What colour a sound's visuals are: its sound's own, its marble's, or white. */
 enum class FlashColour { SOUND, MARBLE, WHITE }
@@ -120,9 +121,12 @@ enum class FlashColour { SOUND, MARBLE, WHITE }
 /**
  * A sound that played this tick, for the board to show: the piece that made it, the marble (if any), how loud, how
  * many seconds into the tick, the piece its marble was at ([place]), and whether it came from a piece alone, with no
- * marble ([lone]).
+ * marble ([lone]), and for a marble leaving the build, the way it came ([path]: its routes, see [route]).
  */
-class Flash(val node: Int, val marble: Int, val role: Role, val gain: Float, val delay: Float = 0f, val place: Int = node, val lone: Boolean = false)
+class Flash(
+    val node: Int, val marble: Int, val role: Role, val gain: Float, val delay: Float = 0f, val place: Int = node, val lone: Boolean = false,
+    val path: LongArray? = null,
+)
 
 /** The chord playing: its notes as scale degrees, whether its way out is right yet, and a name ("IV", "Vsus"). */
 class Chord(val tones: IntArray, val right: Boolean, val label: String)
@@ -299,7 +303,7 @@ class Chord(val tones: IntArray, val right: Boolean, val label: String)
             Role.APPEAR to Part(Inst.HAT, 0.21399768f, 0, 1.1946539f, PitchFrom.WHICH, on = false),
             Role.SPLIT to Part(Inst.COWBELL, 0.13209479f, -1, 3.2099829f, PitchFrom.MARBLE, on = false, shows = emptyList()),
             Role.JOIN to Part(Inst.BLOCK, 0.2021679f, -1, 0.96886915f, PitchFrom.MARBLE, on = false),
-            Role.VANISH to Part(Inst.GLASS, 0.22472562f, 0, 1.9173756f, PitchFrom.MARBLE, shows = listOf(Visual.RING, Visual.SPLATTER)),
+            Role.VANISH to Part(Inst.GLASS, 0.22472562f, 0, 1.9173756f, PitchFrom.MARBLE, shows = listOf(Visual.RING, Visual.SPLATTER, Visual.PATH)),
             Role.STACK to Part(Inst.KNOCK, 0.49688858f, 0, 1.9941137f, PitchFrom.ROOT, on = false),
             Role.FLIP to Part(Inst.HAT, 0.13465081f, 0, 2.0134444f, PitchFrom.BOARD, on = false),
             // the build's own sounds: ring is the longest they hold (the pad and the beat hold a bar, up to it)
@@ -546,6 +550,7 @@ class Score(private val random: Random = Random.Default) {
                 tone.remove(c.id)
                 born.remove(c.id)?.let { bornLeaving[c.id] = it }
                 raw += Raw(Role.VANISH, pitch(Role.VANISH, t, exits.indexOf(c.to), c.to), c.to, c.id, at = at)
+                leftBy[c.id] = c.item?.path?.toLongArray() ?: longArrayOf(route(-1, c.from, c.to), route(c.from, c.to, -1))
                 continue
             }
             tone[c.id] = t
@@ -630,10 +635,10 @@ class Score(private val random: Random = Random.Default) {
             }
             val delay = (m.strum * recipe.strum + m.at * tickSeconds).toFloat()
             for (n in m.nodes.distinct()) fl += Flash(n, -1, m.role, g.toFloat(), delay, lone = m.marbles.isEmpty())
-            m.marbles.forEachIndexed { k, id -> fl += Flash(-1, id, m.role, g.toFloat(), delay, place = m.places[k]) }
+            m.marbles.forEachIndexed { k, id -> fl += Flash(-1, id, m.role, g.toFloat(), delay, place = m.places[k], path = if (m.role == Role.VANISH) leftBy[id] else null) }
         }
         flashes = if (recipe.marbleFlash) fl else emptyList()
-        bornLeaving.clear()
+        bornLeaving.clear(); leftBy.clear()
 
         // where the effects head
         val sp = recipe.space * 2
@@ -659,6 +664,7 @@ class Score(private val random: Random = Random.Default) {
     /** Where node [i] sits left to right, as a pan (centred with pan off). */
     private fun panOf(i: Int): Float = if (!recipe.pan) 0f else (((nodeX.getOrElse(i) { 0.0 } - x0) / max(1.0, x1 - x0) * 2 - 1) * recipe.panWidth).toFloat()
     private val bornLeaving = HashMap<Int, Int>()
+    private val leftBy = HashMap<Int, LongArray>()   // this tick: the way each marble leaving came
 
     private var round = listOf<Int>()   // this round's chords: way-out indices, -1 for the added chord
     private var chordAt = 0

@@ -156,6 +156,34 @@ class BoardScreenshotTest {
         }
     }
 
+    @Test fun litPath() {
+        // Ninths playing with the default sound: each marble leaving lights the whole way it came, in its colour, fading
+        val code = ".. BT .. .. .. ..\n.. RT BL .. .. ..\n.. BR CT6 BR LR LR\n.. RT SB7 SL7 LB ..\nRL BL BT CB6 TL ..\n.. RT X TL .. ..\n.. .. IT .. .. .."
+        val level = com.schwii.divvyrune.engine.levelNamed("Ninths")
+        for ((name, wire) in listOf("board-lit-path" to false, "board-lit-path-wire" to true)) {
+            com.schwii.divvyrune.wood.Look.wire = wire
+            try {
+                val s = BoardState(level, decodeGrid(code).tiles!!, density).apply { recipe = com.schwii.divvyrune.sound.Recipe(buildUp = false) }
+                val score = com.schwii.divvyrune.sound.Score(kotlin.random.Random(1)).also { it.recipe = s.recipe }
+                s.onLiveTick = {
+                    score.tick(s.sim, s.graph, s.level, s.cycles.cycle, 5, 17, { true }, false, 1f / s.ticksPerSecond)
+                    s.flash(score.flashes)
+                }
+                s.fit(w.toFloat(), h.toFloat())
+                val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                val r = BoardRenderer(s)
+                var lit = false
+                repeat(300) { s.advance(16f); r.draw(Canvas(bmp), w, h); if (it > 100 && r.litPaths > 0) lit = true }
+                // a frame just after a marble leaves
+                var k = 0
+                while (k++ < 200) { s.advance(16f); r.draw(Canvas(bmp), w, h); if (r.litPaths > 0 && s.glows.isEmpty()) break }
+                assertTrue("paths light", lit && r.litPaths > 0)
+                assertTrue(s.glows.size < 40)
+                File("src/test/screenshots/$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            } finally { com.schwii.divvyrune.wood.Look.wire = false }
+        }
+    }
+
     @Test fun checkKeepsOneCellATick() {
         // with marble speeds on, Check still runs the puzzle's own rule, and live play goes back to the speeds after
         val code = ".. BT .. .. .. ..\n.. RT BL .. .. ..\n.. BR CT6 BR LR LR\n.. RT SB7 SL7 LB ..\nRL BL BT CB6 TL ..\n.. RT X TL .. ..\n.. .. IT .. .. .."

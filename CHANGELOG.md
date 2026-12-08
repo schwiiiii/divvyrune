@@ -62,6 +62,8 @@ First release.
 - Each sound picks what it shows: the piece pulsing, a ripple, a glow, a shockwave, glass shards, paint splatter or
   sparks, flying the way the marble was going and as fast. Ways out shatter into glass to start. The lab sets their
   colour (the sound's, the marble's or white) and what their size follows.
+- A marble leaving through a way out lights the whole path it came, in its colour, fading over a second (in the
+  sound lab, the way-out sound's "light its path").
 - The sound lab's phone speaker preview is gone: the lab plays on the phone itself.
 - The sound lab's switch for showing sounds sits with what sounds show, at the top of the Sounds tab.
 - When the flange rune swells and the sound starts to warble, the board ripples gently with it, its lines unbroken.

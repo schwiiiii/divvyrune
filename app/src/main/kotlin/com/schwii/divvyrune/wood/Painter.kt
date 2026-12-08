@@ -370,6 +370,18 @@ open class Painter(private val labelFace: Typeface = Fonts.label, private val la
         stroke.alpha = 255
     }
 
+    /** A lit path ([p], screen pixels) along the channels: [color] at [alpha], a little narrower than a channel. */
+    open fun glowPath(c: Canvas, p: android.graphics.Path, z: Float, color: Int, alpha: Float) {
+        stroke.color = color
+        stroke.alpha = (alpha.coerceIn(0f, 1f) * 255).toInt()
+        stroke.strokeWidth = chan(z) * 0.7f
+        stroke.strokeCap = Paint.Cap.ROUND
+        val join = stroke.strokeJoin
+        stroke.strokeJoin = Paint.Join.ROUND
+        c.drawPath(p, stroke)
+        stroke.strokeJoin = join; stroke.strokeCap = Paint.Cap.BUTT; stroke.alpha = 255
+    }
+
     protected fun hsv(h: Float, s: Float, v: Float, a: Float): Int =
         android.graphics.Color.HSVToColor((a * 255).toInt().coerceIn(0, 255), floatArrayOf(((h % 360f) + 360f) % 360f, s, v))
 
