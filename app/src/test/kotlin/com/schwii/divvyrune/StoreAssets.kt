@@ -27,6 +27,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import kotlin.math.abs
 
 /**
  * Draws the launcher icon, the store icon, the feature graphic and the store screenshots with the game's own
@@ -96,20 +97,31 @@ class StoreAssets {
 
     // ---------- feature graphic ----------
 
+    /** How wide a stem of [p]'s font draws, in pixels, measured across the middle of an "l". */
+    private fun stem(p: Paint): Float {
+        val b = Bitmap.createBitmap(200, 200, Bitmap.Config.ARGB_8888)
+        Canvas(b).drawText("l", 100f, 150f, Paint(p).apply { color = android.graphics.Color.WHITE; textAlign = Paint.Align.CENTER })
+        val y = 150 - (p.textSize * 0.35f).toInt()
+        return (0 until 200).sumOf { x -> (b.getPixel(x, y) ushr 24).toDouble() / 255 }.toFloat()   // coverage, so anti-aliased edges count in part
+    }
+
     @Test fun featureGraphic() {
-        val w = 1024; val h = 500
-        val title = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = Fonts.label; Fonts.labelVariation?.let { fontVariationSettings = it }
-            textSize = 84f; textAlign = Paint.Align.RIGHT
-        }
-        // the logo's lines run off the top, bottom and left, and stop short of the name on the right
-        val strip = (w - 48f - title.measureText("Divvyrune") - 40f).toInt()
+        val w = 1024; val h = 500; val cell = 70f
+        val right = w - 48f
+        // the name's weight: the one whose stems are as wide as the logo's lines (WirePainter: 2.2 dp, a cell 24 dp)
+        val line = 2.2f * cell / 24f
+        val title = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Fonts.label; textSize = 84f; textAlign = Paint.Align.RIGHT }
+        val weight = (200..1000 step 10).minBy { wt -> title.fontVariationSettings = "'wght' $wt"; abs(stem(title) - line) }
+        title.fontVariationSettings = "'wght' $weight"
+        // the logo, its bridge 282 px in; its lines run off the top, bottom and left, and the right one runs on under
+        // the name as its underline, ending with it
         val bmp = table(w).let { Bitmap.createBitmap(it, 0, 0, w, h) }
         val c = Canvas(bmp)
-        c.drawBitmap(board(strip, h, 70f, dx = 282f - strip / 2f), 0f, 0f, null)
+        c.drawBitmap(board(right.toInt(), h, cell, dx = 282f - right / 2f), 0f, 0f, null)
+        val under = h / 2f + cell   // the right way out leaves a cell below the bridge
         Look.wire = true
         title.color = Palette.ink
-        c.drawText("Divvyrune", w - 48f, h / 2f + 30f, title)   // just the name, level with the logo's middle
+        c.drawText("Divvyrune", right, under - line / 2 - 10f - title.fontMetrics.descent, title)   // descenders clear the line
         Look.wire = false
         bmp.saveTo(File(store, "featureGraphic.png"))
     }
