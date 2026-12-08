@@ -56,7 +56,6 @@ import com.schwii.divvyrune.board.Editor
 import com.schwii.divvyrune.board.Haptic
 import com.schwii.divvyrune.board.TrayItem
 import com.schwii.divvyrune.board.readoutOf
-import com.schwii.divvyrune.engine.CHECK_TICKS
 import com.schwii.divvyrune.game.Game
 import com.schwii.divvyrune.wood.Fonts
 import androidx.compose.material3.LocalTextStyle
@@ -130,7 +129,6 @@ private fun Overlays(editor: Editor) {
     LaunchedEffect(notice) { if (notice != null) { delay(1800); editor.dismissNotice() } }
     Box(Modifier.fillMaxSize()) {
         val banner = when {
-            board.checking -> "Checking · tick ${board.sim.tick} / $CHECK_TICKS"
             notice == null && !board.playing -> "Paused · ${board.stepLabel()}"
             notice != null -> notice
             else -> null
@@ -175,7 +173,7 @@ private fun SelectionPanel(editor: Editor) {
     val info = single?.let { readoutOf(board, it) }
     val ax = (sel.minOf { it.x } + sel.maxOf { it.x }) / 2f
     val top = sel.minOf { it.y }
-    val enabled = !board.checking
+    val enabled = true
     AnchoredAbove(board.ox + (ax + 0.5f) * board.z, board.screenY(top), board.z) {
         Column(Modifier.widthIn(max = 280.dp).background(Raise, RoundedCornerShape(10.dp)).border(1.dp, Line, RoundedCornerShape(10.dp))
             .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 8.dp)) {
@@ -322,32 +320,35 @@ private fun Toolbar(game: Game) {
     var speed by remember { androidx.compose.runtime.mutableFloatStateOf(board.speed) }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Tool("Select", Modifier.weight(1f), on = editor.selectMode, icon = { selectIcon(it) }) { editor.switchSelectMode(!editor.selectMode) }
-        Tool("Undo", Modifier.weight(1f), enabled = editor.canUndo && !board.checking, icon = { undoIcon(it) }) { editor.undo() }
+        Tool("Undo", Modifier.weight(1f), enabled = editor.canUndo, icon = { undoIcon(it) }) { editor.undo() }
         Tool(if (playing) "Pause" else "Play", Modifier.weight(1f), icon = { if (playing) pauseIcon(it) else playIcon(it) }) {
             board.playing = !board.playing
         }
         // paused, the speed button steps one tick at a time instead
-        if (playing || board.checking) Tool("Speed", Modifier.weight(1f), text = speedLabel(speed)) {
+        if (playing) Tool("Speed", Modifier.weight(1f), text = speedLabel(speed)) {
             board.speed = when (board.speed) { 0.25f -> 0.5f; 0.5f -> 1f; 1f -> 2f; else -> 0.25f }; speed = board.speed
         } else Tool("Step", Modifier.weight(1f), icon = { stepIcon(it) }) { board.stepOnce() }
         val spots = LocalGuideSpots.current
-        Tool("Check", Modifier.weight(1f).onGloballyPositioned { spots.check = it.boundsInRoot() }, check = true, enabled = !board.checking, icon = { checkIcon(it) }) { game.startCheck() }
+        // Check until the shares lock (it says why a build can't run), then Stats
+        val locked = board.lock != null
+        Tool(if (locked) "Stats" else "Check", Modifier.weight(1f).onGloballyPositioned { spots.check = it.boundsInRoot() }, check = true, dim = !locked,
+            icon = { if (locked) statsIcon(it) else checkIcon(it) }) { game.stats() }
     }
 }
 
 /** The speed button's label: ×¼, ×½, ×1, ×2. */
 private fun speedLabel(s: Float) = when (s) { 0.25f -> "×¼"; 0.5f -> "×½"; else -> "×${s.toInt()}" }
 
-/** A toolbar button: an icon (or bold [text]) over a small label. Select lights up dark when on; Check is green. */
+/** A toolbar button: an icon (or bold [text]) over a small label. Select lights up dark when on; Check is green, faded ([dim]) until the lock. */
 @Composable
 private fun Tool(
-    label: String, modifier: Modifier, on: Boolean = false, check: Boolean = false, enabled: Boolean = true,
+    label: String, modifier: Modifier, on: Boolean = false, check: Boolean = false, enabled: Boolean = true, dim: Boolean = false,
     text: String? = null, icon: (androidx.compose.ui.graphics.drawscope.DrawScope.(Color) -> Unit)? = null, onClick: () -> Unit,
 ) {
     val bg = when { check -> Out; on -> Ink; else -> Page }
     val fg = if (check || on) On else Dim
     Column(
-        modifier.heightIn(min = 48.dp).alpha(if (enabled) 1f else if (check) 0.5f else 0.4f).background(bg, RoundedCornerShape(8.dp))
+        modifier.heightIn(min = 48.dp).alpha(if (!enabled) (if (check) 0.5f else 0.4f) else if (dim) 0.55f else 1f).background(bg, RoundedCornerShape(8.dp))
             .clickable(enabled = enabled, onClick = onClick).semantics { contentDescription = label }.padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),

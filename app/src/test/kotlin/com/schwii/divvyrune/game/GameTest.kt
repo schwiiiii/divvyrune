@@ -33,13 +33,21 @@ class GameTest {
     /** A game on level 01 (a new player starts at the first lesson). */
     private fun play(store: MemoryStore = MemoryStore()) = Game(Saves(store)).also { it.loadLevel(it.firstLevel) }
 
+    /** The loop the board's build will settle into, found on a copy of its run. */
+    private fun loopOf(b: com.schwii.divvyrune.board.BoardState): com.schwii.divvyrune.engine.Cycle {
+        val s = b.sim.copy(); val f = com.schwii.divvyrune.engine.CycleFinder(s); f.observe()
+        while (f.cycle == null) { s.step(); f.observe() }
+        return f.cycle!!
+    }
+
+    /** Plays the build until its shares lock, then opens the stats. */
     private fun check(g: Game): Sheet.Result {
-        g.startCheck()
-        g.board.finishCheck()
+        g.board.runToLock()
+        g.stats()
         return g.sheet as Sheet.Result
     }
 
-    @Test fun `a solved Check records the best score and offers the next level`() {
+    @Test fun `a solved lock records the best score and offers the next level`() {
         val store = MemoryStore()
         val g = play(store)
         assertNull(g.buildFromText(quarter))
@@ -76,8 +84,7 @@ class GameTest {
 
     @Test fun `a build with no input is judged at once without running`() {
         val g = play()
-        g.startCheck()
-        assertFalse(g.board.checking)
+        g.stats()
         val r = g.sheet as Sheet.Result
         assertFalse(r.verdict.solved)
         assertEquals(listOf("Place the input."), r.verdict.reasons)
@@ -90,7 +97,7 @@ class GameTest {
         g.buildFromText(halves)
         val r = check(g)
         assertFalse(r.verdict.solved)
-        assertEquals("Output A gets 1/2 per tick. It needs 1/4.", r.verdict.reasons.first())
+        assertEquals("Output A gets 1/2 of the marbles. It needs 1/4.", r.verdict.reasons.first())
         assertEquals(0.5, r.verdict.rows[0].measured, 0.005)
     }
 
@@ -113,19 +120,72 @@ class GameTest {
         assertEquals("", Saves(store).data.levels["Quarter back"]?.build)
     }
 
-    @Test fun `the build is locked while a Check runs`() {
+    @Test fun `the shares show nothing while it settles, count the loop after it's heard, then lock`() {
         val g = play()
-        g.buildFromText(halves)
-        g.board.apply { ox = 0f; oy = 0f; z = 10f }
-        g.startCheck()
-        assertTrue(g.board.checking)
-        assertFalse(g.editor.chipDrop(TrayItem(Kind.SPLIT), 5f, 25f))
+        g.buildFromText(quarter)
+        val b = g.board
+        val exits = b.graph.exits
+        assertTrue(exits.all { b.exitTag(it) == null })
+        g.stats()
+        assertNull("before the lock there are no stats", g.sheet)
+        assertEquals("Listen: the ways out lock after one loop", g.editor.notice)
+        while (b.cycles.cycle == null) { b.step(); if (b.cycles.cycle == null) assertTrue(exits.all { b.exitTag(it) == null }) }
+        val c = b.cycles.cycle!!
+        assertEquals("the loop is heard as it comes round", c.start + c.length, b.sim.tick)
+        assertEquals(listOf("0/0", "0/0"), exits.map { b.exitTag(it)!!.first })
+        assertTrue(exits.all { b.exitTag(it)!!.second == com.schwii.divvyrune.wood.ExitTone.COUNT })
+        repeat(c.length - 1) { b.step() }
+        assertNull(b.lock)
+        val counted = exits.map { b.exitTag(it)!!.first }
+        b.step()
+        val lock = b.lock!!
+        assertEquals("it locks one loop later", c.start + 2 * c.length, lock.tick)
+        assertTrue(lock.verdict.solved)
+        assertTrue(b.exitsRight)
+        assertEquals(listOf("1/4", "3/4"), exits.map { b.exitTag(it)!!.first }.sorted())
+        assertTrue(exits.all { b.exitTag(it)!!.second == com.schwii.divvyrune.wood.ExitTone.OK })
+        assertTrue(counted.toString(), counted.all { it.matches(Regex("\\d+/\\d+")) })
+        assertTrue("the solve is kept without opening the stats", g.best(L)!!.pieces > 0)
+        val t = b.sim.tick
+        b.step()
+        assertEquals("recording the solve doesn't restart the run", t + 1, b.sim.tick)
+        assertNotNull(b.lock)
+        // an edit starts it all again
         g.editor.undo()
-        assertEquals(halves, encodeGrid(g.board.tiles))
-        g.showLevels()
-        assertNull(g.sheet)
-        g.board.finishCheck()
-        assertNotNull(g.sheet)
+        assertNull(b.lock)
+    }
+
+    @Test fun `known ahead, the count runs over the first loop`() {
+        val g = play()
+        g.tune(g.recipe.copy(countAhead = true))
+        g.buildFromText(quarter)
+        val b = g.board
+        val c = loopOf(b)
+        b.runToLock()
+        assertEquals(c.start + c.length, b.lock!!.tick)
+        assertTrue(b.lock!!.verdict.solved)
+    }
+
+    @Test fun `a build that doesn't repeat in time locks on the exact solve`() {
+        val g = play()
+        g.tune(g.recipe.copy(lockWait = 1f))   // about two ticks
+        g.buildFromText(quarter)
+        g.board.runToLock()
+        val lock = g.board.lock!!
+        assertTrue(lock.tick < 5)
+        assertTrue(lock.verdict.solved)
+    }
+
+    @Test fun `the sound hears the ways out right only from the lock`() {
+        val g = play()
+        g.buildFromText(quarter)
+        val b = g.board
+        val e = b.graph.exits.first()
+        val c = loopOf(b)
+        val due = c.start + 2 * c.length
+        b.runToLock()
+        assertFalse(b.rightAt(e, due - 1))
+        assertTrue(b.rightAt(e, due))
     }
 
     @Test fun `build from text reports bad codes and inputs the level lacks`() {
@@ -154,7 +214,7 @@ class GameTest {
         assertTrue(Saves(store).level("Quarter back").checked!!.solved)
     }
 
-    @Test fun `a builder design can only be saved once its build passes Check`() {
+    @Test fun `a builder design can only be saved once its build locks right`() {
         val store = MemoryStore()
         val g = play(store)
         g.openBuilder()
@@ -162,8 +222,10 @@ class GameTest {
         g.updateDraft(LevelDef(listOf("1/2"), listOf("1/8", "3/8")))
         assertNull("nothing to save before a pass", g.saveCustom())
         g.buildFromText(quarter)
+        assertFalse("not before the lock", g.canSave)
         val r = check(g)
-        assertTrue(r.verdict.reasons.toString(), r.save)
+        assertTrue(r.verdict.reasons.toString(), r.verdict.solved)
+        assertTrue(g.canSave)
         val c = g.saveCustom()!!
         assertEquals(LevelDef(listOf("1/2"), listOf("1/8", "3/8")), c.def)
         assertEquals(quarter, c.solution)
@@ -223,7 +285,7 @@ class GameTest {
         g.openBuilder(); g.updateDraft(LevelDef(listOf("1/2", "1/4"), listOf("3/8", "3/8")))
         assertEquals(2, g.editor.trayItems().count { it.kind == Kind.SRC })
         g.buildFromText(".. .. .. .. IB ..\n.. RB SR3 SR3 TL ..\n.. TB TR CR6 LR LR\n.. TR LR LB .. ..\nRL RL RL CL3 BL ..\n.. .. .. .. IT2 ..")
-        assertTrue(check(g).save)
+        assertTrue(check(g).verdict.solved); assertTrue(g.canSave)
         g.updateDraft(LevelDef(listOf("1/2"), listOf("3/8", "3/8")))
         assertEquals("input 2 left the board", 1, g.board.tiles.values.count { it.kind == Kind.SRC })
     }
@@ -303,8 +365,8 @@ class GameTest {
         g.loadLevel(L)
         assertEquals(listOf(b), g.machineChoices().map { it.hash })
         assertTrue(g.outdated(a))
+        assertEquals("opening the level moves the placed machine to the newer build", b, g.board.tiles.values.single { it.kind == Kind.MACHINE }.ref)
         assertTrue(check(g).verdict.solved)
-        assertEquals("Check moves the placed machine to the newer build", b, g.board.tiles.values.single { it.kind == Kind.MACHINE }.ref)
         // the builder re-checking the first build doesn't take C1's machines back
         g.openBuilder(); g.buildFromText(first); check(g)
         assertEquals("custom-1", Saves(store).machine(b)!!.level)

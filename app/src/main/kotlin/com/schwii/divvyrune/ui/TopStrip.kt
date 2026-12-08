@@ -24,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -76,12 +77,20 @@ fun TopStrip(game: Game) {
                         fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(" ▾", style = Body, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1, softWrap = false)
                 }
-                // in the builder: the level's design
+                // in the builder: the level's design, and saving it once its build locks right
                 if (game.inBuilder) Text(
                     "Design", Modifier.heightIn(min = 36.dp).background(Raise, RoundedCornerShape(50)).clickable { game.showBuilder() }
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                     style = Body, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, softWrap = false,
                 )
+                if (game.inBuilder) {
+                    val can = game.canSave
+                    Text(
+                        "Save", Modifier.heightIn(min = 36.dp).alpha(if (can) 1f else 0.4f).background(if (can) Out else Raise, RoundedCornerShape(50))
+                            .clickable(enabled = can) { game.saveCustom() }.padding(horizontal = 10.dp, vertical = 8.dp),
+                        style = Body, color = if (can) On else Ink, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, softWrap = false,
+                    )
+                }
             }
             Stat("pieces", m.pieces.toString())
             Stat("footprint", if (m.area > 0) "${m.w}×${m.h}" else "0")
@@ -108,16 +117,17 @@ private fun Stat(label: String, value: String) {
 }
 
 /**
- * Each input's measured rate and each output's measured rate against its target, with a sparkline; every rate is a
- * share of one full belt. Refreshed every 6 frames.
+ * Rates in, shares out: each input's measured rate against its own (marbles a tick), and each output's share of the
+ * marbles leaving as its way out's tag shows it (nothing while the build settles, the count, then locked) against
+ * its target share, with a sparkline of the count. Refreshed every 6 frames.
  */
 @Composable
 private fun Readouts(board: BoardState) {
-    val refresh by remember(board) { derivedStateOf { if (board.checking) board.frame else board.frame / 6 } }
+    val refresh by remember(board) { derivedStateOf { board.frame / 6 } }
     refresh
     board.version
     val level = board.level
-    val top = level.totalInput.toDouble().toFloat().coerceAtLeast(0.01f)   // sparklines run up to everything the inputs send
+    val total = level.totalInput
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val n = level.inputs.size + level.out.size
         val gap = 6.dp
@@ -136,14 +146,16 @@ private fun Readouts(board: BoardState) {
                 )
             }
             level.out.forEachIndexed { id, tg ->
+                val share = tg?.q?.div(total)
+                val shown = board.outTag(id)
                 ReadCard(
                     m,
                     tag = LETTERS[id].toString(), tagColor = Out,
-                    value = board.measured(id)?.let { f3(it) } ?: "–",
-                    note = if (tg != null) "target $tg" else "free",
+                    value = shown?.first ?: "–",
+                    valueColor = when (shown?.second) { com.schwii.divvyrune.wood.ExitTone.OK -> Out; com.schwii.divvyrune.wood.ExitTone.BAD -> if (board.lock != null || !board.countable) Bad else Ink; else -> Ink },
+                    note = if (share != null) "target $share" else "free",
                     spark = board.hist.getOrNull(id)?.toList() ?: emptyList(),
-                    target = tg?.let { it.n.toFloat() / it.d },
-                    top = top,
+                    target = share?.toDouble()?.toFloat(),
                 )
             }
         }
@@ -154,7 +166,7 @@ private val MIN_CARD: Dp = 84.dp
 
 @Composable
 private fun ReadCard(
-    modifier: Modifier, tag: String, tagColor: Color, value: String, note: String,
+    modifier: Modifier, tag: String, tagColor: Color, value: String, note: String, valueColor: Color = Ink,
     spark: List<Float>? = null, target: Float? = null, top: Float = 1f,
 ) {
     val shape = RoundedCornerShape(6.dp)
@@ -165,7 +177,7 @@ private fun ReadCard(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(tag, style = Body, color = tagColor, fontWeight = FontWeight.Bold, fontSize = 12.sp)
             Column {
-                Text(value, style = BodyTnum, color = Ink, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
+                Text(value, style = BodyTnum, color = valueColor, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
                 Text(note, style = BodyTnum, color = Dim, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -173,7 +185,7 @@ private fun ReadCard(
     }
 }
 
-/** A measured rate over time, against a faint line at its target, scaled so [top] reaches the card's top. */
+/** A share counted over time, against a faint line at its target, scaled so [top] reaches the card's top. */
 @Composable
 private fun Sparkline(values: List<Float>, target: Float?, top: Float, modifier: Modifier) {
     Canvas(modifier) {

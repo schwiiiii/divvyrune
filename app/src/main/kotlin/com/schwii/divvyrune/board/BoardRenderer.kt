@@ -157,7 +157,8 @@ class BoardRenderer(
     private fun drawLayer(w: Int, h: Int) {
         val s = state
         val lifted = editor?.move?.takeIf { it.shifted }?.cells?.toSet()
-        val key = "${s.version}|${s.ox}|${s.oy}|${s.z}|$w|$h|${lifted?.joinToString(";")}|${Look.wire}"
+        val tags = if (bare) "" else s.graph.ports.filter { !it.isInput }.joinToString(";") { s.exitTag(it.node)?.toString() ?: "" }
+        val key = "${s.version}|${s.ox}|${s.oy}|${s.z}|$w|$h|${lifted?.joinToString(";")}|${Look.wire}|$tags"
         if (key == layerKey && layer != null) return
         layerKey = key
         val bmp = layer?.takeIf { it.width == w && it.height == h } ?: Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { layer = it }
@@ -179,13 +180,14 @@ class BoardRenderer(
             for (n in nodes) if (n.cell in inputs) runOff(n.cell, n.tile.out, (n.tile.out + 2) % 4)   // from where it meets the build
             for (p in s.graph.ports) if (!p.isInput) runOff(nodes[p.piece].cell, p.side, p.side)
         }
-        // ways out: a dotted line to the edge of the box, and a tag past it with what leaves there, red until it's right
+        // ways out: a dotted line to the edge of the box, and a tag past it with its share: counting, then locked,
+        // red unless it's right; nothing while the build settles
         if (!bare) for (p in s.graph.ports) if (!p.isInput) {
             val from = nodes[p.piece].cell
             val half = s.z * 0.5f
             val ex = s.screenX(p.edge.x) - DX[p.side] * half
             val ey = s.screenY(p.edge.y) - DY[p.side] * half
-            val (label, tone) = s.exitTag(p.node)
+            val (label, tone) = s.exitTag(p.node) ?: continue
             painter.exitTag(c, s.screenX(from.x) + DX[p.side] * half, s.screenY(from.y) + DY[p.side] * half,
                 ex, ey, s.screenX(p.edge.x), s.screenY(p.edge.y), s.z, label, tone)
         }
@@ -306,7 +308,7 @@ class BoardRenderer(
         fun mean(ks: List<Spot>, by: com.schwii.divvyrune.sound.Attr) = ks.sumOf { s.attr(by, it.item, ks.size).toDouble() }.toFloat() / ks.size
         fun hueOf(ks: List<Spot>) = if (rc.colourBy == com.schwii.divvyrune.sound.Attr.FIXED) -1f else rc.hueStart + rc.hueSpan * mean(ks, rc.colourBy)
         fun trailOf(ks: List<Spot>) = if (rc.trailBy == com.schwii.divvyrune.sound.Attr.FIXED) rc.trailLong else rc.trailShort + (rc.trailLong - rc.trailShort) * mean(ks, rc.trailBy)
-        val trailing = !s.checking && (rc.trailLong > 0f || rc.trailShort > 0f)
+        val trailing = (rc.trailLong > 0f || rc.trailShort > 0f)
         val drawn = ArrayList<Triple<List<Spot>, FloatArray, Float>>()   // what's drawn where, and its hue
         for (ks in spots.values) {
             if (rc.pileBall) {
@@ -357,7 +359,7 @@ class BoardRenderer(
         if (s.glows.isNotEmpty()) {
             val due = s.glows.filter { it.at <= now }
             s.glows.removeAll(due)
-            if (!reduceMotion && !s.checking && due.isNotEmpty()) {
+            if (!reduceMotion && due.isNotEmpty()) {
                 val hueAt = HashMap<Int, Float>()
                 for ((ks, _, hue) in drawn) for (sp in ks) hueAt[sp.id] = hue
                 for (g in due) lit += g to flashColor(g.role, hueAt[g.marble] ?: -1f)
@@ -403,7 +405,7 @@ class BoardRenderer(
             for ((ks, p, hue) in drawn) for (sp in ks) at[sp.id] = Triple(p, hue, ks)
             val due = s.bursts.filter { it.at <= now }
             s.bursts.removeAll(due)
-            if (!reduceMotion && !s.checking) for (b in due) {
+            if (!reduceMotion) for (b in due) {
                 val seen = if (b.marble >= 0) at[b.marble] else null
                 val bx: Float; val by: Float
                 if (seen != null) { bx = (seen.first[0] - s.ox) / s.z; by = (seen.first[1] - s.oy) / s.z }

@@ -61,6 +61,6 @@ private fun machineReadout(board: BoardState, cell: Cell, m: com.schwii.divvyrun
         board.levelLabel(h)?.let { rows += "solves" to it }
         board.levelOf(h)?.let { rows += "in → out" to it.ratios }
     }
-    val note = if (h != null && board.outdated(h)) "Its level has a better build now. Check moves this one to it, if its sides still match." else null
+    val note = if (h != null && board.outdated(h)) "Its level has a better build now. Opening the level moves this one to it, if its sides still match." else null
     return ReadoutInfo("Machine", errs, rows, note)
 }

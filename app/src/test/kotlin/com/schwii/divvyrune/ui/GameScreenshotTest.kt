@@ -78,7 +78,7 @@ class GameScreenshotTest {
         // level 1 solved, then the builder set to the same rates with the machine placed and the picker open
         val q = "IR SL6 LR CR3\n.. ST3 LR LT\n.. TB .. .."
         val g = Game(Saves(MemoryStore()), density = 3f).apply {
-            loadLevel(firstLevel); buildFromText(q); startCheck(); board.finishCheck(); closeSheet()
+            loadLevel(firstLevel); buildFromText(q); board.runToLock(); stats(); closeSheet()
             openBuilder(); updateDraft(LevelDef(listOf("1/2"), listOf("1/8", "3/8")))
             val h = com.schwii.divvyrune.engine.machineOf(com.schwii.divvyrune.engine.decodeGrid(q).tiles!!).first
             pickMachine(h); buildFromText(".. IB ..\n.. TB ..\n.. #$h.1 .."); editor.dismissNotice(); board.z = 150f * 3
@@ -146,7 +146,7 @@ class GameScreenshotTest {
         try {
             val q = "IR SL6 LR CR3\n.. ST3 LR LT\n.. TB .. .."
             val g = Game(Saves(MemoryStore()), density = 3f).apply {
-                loadLevel(firstLevel); buildFromText(q); startCheck(); board.finishCheck(); closeSheet()
+                loadLevel(firstLevel); buildFromText(q); board.runToLock(); stats(); closeSheet()
                 openBuilder(); updateDraft(LevelDef(listOf("1/2"), listOf("1/8", "3/8")))
                 val h = com.schwii.divvyrune.engine.machineOf(com.schwii.divvyrune.engine.decodeGrid(q).tiles!!).first
                 pickMachine(h); buildFromText(".. IB ..\n.. TB ..\n.. #$h.1 .."); editor.dismissNotice(); board.z = 150f * 3
@@ -211,7 +211,7 @@ class GameScreenshotTest {
         val base = Baselines.load(compose.activity)
         val g = Game(Saves(MemoryStore()), density = 3f, baselines = base).apply { loadLevel(firstLevel); buildFromText(".. .. IB ..\nRL BL TB ..\n.. CT3 ST6 ..\n.. RT ST6 ..\n.. .. TR LR"); editor.dismissNotice(); board.z = 64f * 3 }
         compose.setContent { GameScreen(g, animate = false) }
-        compose.runOnIdle { g.startCheck(); g.board.finishCheck() }
+        compose.runOnIdle { g.board.runToLock(); g.stats() }
         save("screen-result-solved")
         compose.runOnIdle { g.closeSheet(); g.board.playing = false; repeat(13) { g.board.step() } }
         save("screen-paused-step")
@@ -220,22 +220,28 @@ class GameScreenshotTest {
     @Test fun notYetResult() {
         val g = gameFor(1, "IR LR SL5", 64f)
         compose.setContent { GameScreen(g, animate = false) }
-        compose.runOnIdle { g.startCheck(); g.board.finishCheck() }
+        compose.runOnIdle { g.board.runToLock(); g.stats() }
         save("screen-result-not-yet")
     }
 
-    @Test fun checking() {
+    @Test fun counting() {
+        // the loop heard, half of the next one counted: each way out's tag and readout shows its count so far
         val g = gameFor(LEVELS.indexOf(levelNamed("Eighths")), ".. BT .. ..\n.. RT CL6 BL\n.. .. SB6 SL5\nIR LR SL3 CB3\n.. .. RB TL\n.. .. TB ..", 64f)
         compose.setContent { GameScreen(g, animate = false) }
-        compose.runOnIdle { g.startCheck(); repeat(30) { g.board.advance(16f) } }
-        save("screen-checking")
+        compose.runOnIdle {
+            val b = g.board
+            while (b.cycles.cycle == null) b.step()
+            repeat(b.cycles.cycle!!.length / 2 + 1) { b.step() }
+            b.playing = false
+        }
+        save("screen-counting")
     }
 
     @Test fun levelsSheet() {
         val store = MemoryStore()
         Game(Saves(store)).apply {
-            loadLevel(firstLevel); buildFromText(".. .. IB ..\nRL BL TB ..\n.. CT3 ST6 ..\n.. RT ST6 ..\n.. .. TR LR"); startCheck(); board.finishCheck()
-            loadLevel(firstLevel + LEVELS.indexOf(levelNamed("Sixth"))); buildFromText("IR LR SL5"); startCheck(); board.finishCheck()
+            loadLevel(firstLevel); buildFromText(".. .. IB ..\nRL BL TB ..\n.. CT3 ST6 ..\n.. RT ST6 ..\n.. .. TR LR"); board.runToLock(); stats()
+            loadLevel(firstLevel + LEVELS.indexOf(levelNamed("Sixth"))); buildFromText("IR LR SL5"); board.runToLock(); stats()
             loadLevel(firstLevel + LEVELS.indexOf(levelNamed("Eighths"))); buildFromText(".. BT .. ..\n.. RT CL6 BL\n.. .. SB6 SL5\nIR LR SL3 CB3\n.. .. RB TL\n.. .. TB ..")
         }
         val g = Game(Saves(store), density = 3f).apply { board.z = 64f * 3 }
@@ -254,7 +260,7 @@ class GameScreenshotTest {
     @Test fun builderAndCustomLevels() {
         val store = MemoryStore()
         Game(Saves(store)).apply {
-            openBuilder(); updateDraft(LevelDef(listOf("1/2"), listOf("1/8", "3/8"))); buildFromText(".. .. IB ..\nRL BL TB ..\n.. CT3 ST6 ..\n.. RT ST6 ..\n.. .. TR LR"); startCheck(); board.finishCheck(); saveCustom()
+            openBuilder(); updateDraft(LevelDef(listOf("1/2"), listOf("1/8", "3/8"))); buildFromText(".. .. IB ..\nRL BL TB ..\n.. CT3 ST6 ..\n.. RT ST6 ..\n.. .. TR LR"); board.runToLock(); stats(); saveCustom()
         }
         val g = Game(Saves(store), density = 3f).apply { board.z = 64f * 3 }
         compose.setContent { GameScreen(g, animate = false) }

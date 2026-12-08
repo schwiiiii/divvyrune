@@ -50,14 +50,14 @@ private const val LOOP_MS = 2600
 /**
  * The lesson's guide, over the whole screen: what the next move makes, drawn faintly where it goes, and a finger
  * showing the move (a chip dragged from the tray, a belt drawn, a tap on a piece then on Rotate). Once the build is
- * done it taps Check. Touches pass straight through it. [board] is the board's bounds in the root.
+ * done it waits for the shares to lock, then taps Stats. Touches pass straight through it. [board] is the board's bounds in the root.
  */
 @Composable
 fun LessonGuide(game: Game, board: Rect, spots: GuideSpots, animate: Boolean) {
     val lesson = game.lesson ?: return
     val b = game.board
     b.frame; b.version   // follow the camera and the build
-    if (game.sheet != null || b.checking || board.isEmpty) return
+    if (game.sheet != null || board.isEmpty) return
     val phase = if (animate) {
         val t by rememberInfiniteTransition(label = "guide").animateFloat(0f, 1f, infiniteRepeatable(tween(LOOP_MS, easing = LinearEasing), RepeatMode.Restart), label = "finger")
         t
@@ -74,7 +74,7 @@ fun LessonGuide(game: Game, board: Rect, spots: GuideSpots, animate: Boolean) {
             val c = Cell(m.at.x + at.x, m.at.y + at.y)
             listOfNotNull(if (sel == setOf(c)) spots.rotate?.center else cell(m.at)) to false
         }
-        null -> listOfNotNull(spots.check?.center) to false
+        null -> listOfNotNull(spots.check?.center?.takeIf { b.exitsRight }) to false   // built: once it locks right, Stats
     }
     if (route.isEmpty()) return
     val ghost = step?.tiles?.filter { (c, t) -> b.tiles[Cell(c.x + at.x, c.y + at.y)] != t }?.mapKeys { (c, _) -> Cell(c.x + at.x, c.y + at.y) }

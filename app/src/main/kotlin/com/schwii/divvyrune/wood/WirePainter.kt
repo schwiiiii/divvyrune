@@ -139,7 +139,7 @@ class WirePainter : Painter() {
         text.textSize = z * 0.2f
         val w = max(z * 0.5f, text.measureText(label) + z * 0.2f); val h = z * 0.34f
         rect.set(tx - w / 2, ty - h / 2, tx + w / 2, ty + h / 2)
-        val col = when (tone) { ExitTone.OK -> green; ExitTone.REST -> grey; ExitTone.BAD -> Palette.bad }
+        val col = when (tone) { ExitTone.OK -> green; ExitTone.REST -> grey; ExitTone.BAD -> Palette.bad; ExitTone.COUNT -> Palette.dim }
         line.color = col; line.strokeWidth = max(1f, z * 0.03f)
         c.drawRoundRect(rect, h / 2, h / 2, line)
         label(c, label, tx, ty, z * 0.2f, col, w)

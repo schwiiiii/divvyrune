@@ -276,6 +276,12 @@ private fun ColumnScope.RhythmTab(game: Game, r: Recipe) {
         Knob(game, "Settling volume", r.settleVol, 0f..1f, pct(r.settleVol)) { r.copy(settleVol = it) }
         Knob(game, "Settling brightness", r.settleOpen, 0.05f..1f, pct(r.settleOpen)) { r.copy(settleOpen = it) }
     }
+    Section("Lock")
+    Toggle("Know the loop ahead", "On: the count runs over the first loop as soon as the build settles. Off: the loop is heard come round, then the next one is counted",
+        r.countAhead) { set(r.copy(countAhead = it)) }
+    Knobs {
+        Knob(game, "Longest wait", r.lockWait, 10f..600f, if (r.lockWait < 60f) "${r.lockWait.roundToInt()} s" else String.format(Locale.ROOT, "%d:%02d", r.lockWait.roundToInt() / 60, r.lockWait.roundToInt() % 60)) { r.copy(lockWait = it) }
+    }
 
 }
 
@@ -349,7 +355,7 @@ private fun ColumnScope.ExperimentsTab(game: Game, r: Recipe) {
         { m -> Select("Splitters", SPEED_NAMES, r.speedSplit.ordinal, m) { set(r.copy(speedSplit = Speed.entries[it])) } },
         { m -> Select("Convergers", SPEED_NAMES, r.speedJoin.ordinal, m) { set(r.copy(speedJoin = Speed.entries[it])) } },
     )
-    Label("Marble speed: leaving a splitter or converger a marble goes slower (× 1/ways) or faster (× ways), multiplying along its path; it really moves that many cells a tick. Live play only: Check keeps one cell a tick.")
+    Label("Marble speed: leaving a splitter or converger a marble goes slower (× 1/ways) or faster (× ways), multiplying along its path; it really moves that many cells a tick.")
     Knobs {
         Knob(game, "Largest drop", r.pileMax, 1f..4f, String.format(Locale.ROOT, "×%.1f", r.pileMax)) { r.copy(pileMax = it) }
         Knob(game, "Start hue", r.hueStart, 0f..360f, "${r.hueStart.roundToInt()}°") { r.copy(hueStart = it) }

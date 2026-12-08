@@ -39,6 +39,12 @@ fun DrawScope.pauseIcon(c: Color) {
 fun DrawScope.checkIcon(c: Color) =
     drawPath(Path().apply { moveTo(5f, 12.5f); lineTo(9.5f, 17f); lineTo(19f, 7f) }, c, style = line(2.6f))
 
+/** Three bars rising from a baseline: the stats. */
+fun DrawScope.statsIcon(c: Color) {
+    drawPath(Path().apply { moveTo(4f, 20f); lineTo(20f, 20f) }, c, style = line(2.2f))
+    drawPath(Path().apply { moveTo(7f, 16f); lineTo(7f, 13f); moveTo(12f, 16f); lineTo(12f, 6f); moveTo(17f, 16f); lineTo(17f, 10f) }, c, style = line(2.6f))
+}
+
 /** A clockwise turn: three quarters of a circle from the bottom round to the right, with the arrowhead there. */
 fun DrawScope.rotateIcon(c: Color) {
     drawPath(Path().apply { arcTo(Rect(5f, 5f, 19f, 19f), 90f, 270f, true) }, c, style = line(2.4f))
