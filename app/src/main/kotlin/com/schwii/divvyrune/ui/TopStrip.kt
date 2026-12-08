@@ -119,11 +119,12 @@ private fun Stat(label: String, value: String) {
 /**
  * Rates in, shares out: each input's measured rate against its own (marbles a tick), and each output's share of the
  * marbles leaving as its way out's tag shows it (nothing while the build settles, the count, then locked) against
- * its target share, with a sparkline of the count. Refreshed every 6 frames.
+ * its target share, with a sparkline of the count. Refreshed as what they show changes: each tick (the rates), and
+ * the moment a marble leaves (the counts, which go up as marbles cross the edge, see [BoardState.exitTag]).
  */
 @Composable
 private fun Readouts(board: BoardState) {
-    val refresh by remember(board) { derivedStateOf { board.frame / 6 } }
+    val refresh by remember(board) { derivedStateOf { board.frame; board.sim.tick to board.level.out.indices.map { board.outTag(it) } } }
     refresh
     board.version
     val level = board.level

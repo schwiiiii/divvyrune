@@ -54,7 +54,7 @@ class LabSound {
                     for (t in 0 until ticks) {
                         step()
                         // every way out is right on paper: the game would play this build as solved
-                        synth.play(score.tick(sim, graph, level, cycle, num, LEVELS.size, { true }, wire = false, tickSeconds = 1f / tps), score.mix)
+                        synth.play(score.tick(sim, graph, level, cycle, num, LEVELS.size, { true }, locked = true, tickSeconds = 1f / tps), score.mix)
                         synth.render(buf, frames)
                         buf.copyInto(pcm, t * frames * 2)
                     }
