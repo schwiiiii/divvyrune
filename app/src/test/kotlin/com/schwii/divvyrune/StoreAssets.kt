@@ -59,14 +59,16 @@ class StoreAssets {
      */
     private val logo = "..,IB,../..,CB7,BL/BR,X,SL5/SR6,ST7,TR"
 
-    /** The logo build on the board as the game draws it, [cell] pixels a cell, centred in [w] × [h], marbles rolling. */
+    /** The logo build on the board as the game draws it, [cell] pixels a cell, its bridge at the centre of [w] × [h], marbles rolling. */
     private fun board(w: Int, h: Int, cell: Float, dx: Float = 0f): Bitmap {
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val level = com.schwii.divvyrune.engine.Level("logo", 2, listOf(null, null))
         Look.wire = true
-        val state = BoardState(level, decodeGrid(logo).tiles!!, cell / 24f).apply { z = cell }
-        state.fit(w.toFloat(), h.toFloat())
-        state.ox += dx
+        val tiles = decodeGrid(logo).tiles!!
+        val state = BoardState(level, tiles, cell / 24f).apply { z = cell }
+        val bridge = tiles.entries.single { it.value.kind == com.schwii.divvyrune.engine.Kind.BRIDGE }.key
+        state.ox = w / 2f - (bridge.x + 0.5f) * cell + dx
+        state.oy = h / 2f - (bridge.y + 0.5f) * cell
         repeat(41) { state.step() }
         state.advance(0f)
         BoardRenderer(state, reduceMotion = true, bare = true).draw(Canvas(bmp), w, h)
