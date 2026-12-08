@@ -151,6 +151,49 @@ class Game(
     /** What the sound lab copies out: both looks' tunings, each as it differs from that look's own. */
     fun tuningChanges(): String = Recipe.changes(tuningOf(false), tuningOf(true))
 
+    /** Every setting at random but the master volume (see [com.schwii.divvyrune.sound.Randomize]), kept. */
+    fun randomizeTuning() = tune(com.schwii.divvyrune.sound.Randomize.roll(recipe))
+
+    /** The sound lab's saved tunings, by name, in name order. */
+    var savedTunings by mutableStateOf(saves.tunings.toSortedMap(String.CASE_INSENSITIVE_ORDER).toMap()); private set
+    private fun refreshTunings() { savedTunings = saves.tunings.toSortedMap(String.CASE_INSENSITIVE_ORDER).toMap() }
+
+    /** Saves the look's tuning as [name] (trimmed; an existing one of that name is replaced). */
+    fun saveTuning(name: String) { val n = name.trim(); if (n.isEmpty()) return; saves.putTuning(n, recipe); refreshTunings(); editor.say("Saved “$n”") }
+
+    /** Tunes the look showing to saved tuning [name]. */
+    fun loadTuning(name: String) { saves.tunings[name]?.let { tune(it); editor.say("Loaded “$name”") } }
+
+    fun deleteTuning(name: String) { saves.putTuning(name, null); refreshTunings() }
+
+    /** Renames saved tuning [from] to [to] (trimmed; replaces one already called that). */
+    fun renameTuning(from: String, to: String) {
+        val r = saves.tunings[from] ?: return
+        val n = to.trim()
+        if (n.isEmpty() || n == from) return
+        saves.putTuning(from, null); saves.putTuning(n, r); refreshTunings()
+    }
+
+    /**
+     * Reads a tuning from [text]: Copy settings' (both looks: each look takes its part) or one look's (the look showing
+     * takes it), each over that look's own sound. Says what it did, or that it couldn't read it.
+     */
+    fun pasteTuning(text: String): Boolean {
+        val o = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(text.trim()) as kotlinx.serialization.json.JsonObject }.getOrNull()
+        val looks = listOf("wood", "wire")
+        if (o != null && o.isNotEmpty() && o.keys.all { it in looks }) {
+            val read = o.mapValues { (l, v) -> (v as? kotlinx.serialization.json.JsonObject)?.let { Recipe.fromChanges(it, Recipe.defaultFor(l == "wire")) } }
+            if (read.values.all { it != null }) {
+                for ((l, r) in read) saves.putRecipe(l, r!!.takeIf { it != Recipe.defaultFor(l == "wire") })
+                recipe = tuningOf(Look.wire); applyRecipe()
+                editor.say(if (read.size == 2) "Pasted both looks' tunings" else "Pasted the ${if (read.keys.first() == "wire") "wireframe" else "wood"} tuning")
+                return true
+            }
+        } else if (o != null) Recipe.fromChanges(o, Recipe.defaultFor(Look.wire))?.let { tune(it); editor.say("Pasted the tuning"); return true }
+        editor.say("Couldn't read that tuning")
+        return false
+    }
+
     /** Whether the sound lab shows in Settings. */
     var labUnlocked by mutableStateOf(saves.lab); private set
     private var versionTaps = 0

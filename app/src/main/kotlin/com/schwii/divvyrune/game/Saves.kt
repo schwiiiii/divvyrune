@@ -127,6 +127,8 @@ fun parseFrac(s: String): Frac? = s.split('/').mapNotNull { it.trim().toIntOrNul
     /** The sound lab: whether it's unlocked, and this device's tuning per look ("wood", "wire"; missing: the look's own). */
     val lab: Boolean = false,
     val recipes: Map<String, com.schwii.divvyrune.sound.Recipe> = emptyMap(),
+    /** The sound lab's saved tunings, by the name each was saved under (either look can load any). */
+    val tunings: Map<String, com.schwii.divvyrune.sound.Recipe> = emptyMap(),
     /** The one tuning both looks shared before each had its own, as saved then: read once into [recipes]. */
     val recipe: kotlinx.serialization.json.JsonObject? = null,
     /** This device's sound timing: milliseconds sounds go out early beyond the output delay it reports (negative: later). */
@@ -212,6 +214,13 @@ class Saves(private val store: SaveStore) {
 
     fun putRecipe(look: String, r: com.schwii.divvyrune.sound.Recipe?) {
         if (r != data.recipes[look]) put(data.copy(recipes = if (r == null) data.recipes - look else data.recipes + (look to r)))
+    }
+
+    /** The sound lab's saved tunings, by name. */
+    val tunings get() = data.tunings
+
+    fun putTuning(name: String, r: com.schwii.divvyrune.sound.Recipe?) {
+        put(data.copy(tunings = if (r == null) data.tunings - name else data.tunings + (name to r)))
     }
 
     /** Level [name]'s held runes and where each is held. */
