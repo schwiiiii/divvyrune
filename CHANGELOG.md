@@ -77,7 +77,8 @@ First release.
 - Settings (the gear in the top strip): switch between the wood look and a wireframe look, white lines and dots on
   dark across the whole app, with no arrows, just faint dots where grid lines meet (machines show their own finer grid): lines keep one width on screen at every zoom, and each splitter
   lights only the branch its next marble takes.
-- A new icon: the logo build's lines in the wireframe look, splitting, joining and winding out.
+- A new icon: the logo build's lines in the wireframe look, joining, crossing, splitting and looping back.
+- In the wireframe look, a bridge no longer nicks the end of the line running into it from above or the left.
 - Blocks fill their cells, so neighbouring pieces meet without gaps.
 - The wood look follows the wireframe: wide carved channels and glass marbles that keep their size at every zoom, lit
   softly from the top left; no arrows; machines as one maple slab with their channels carved in. As in the

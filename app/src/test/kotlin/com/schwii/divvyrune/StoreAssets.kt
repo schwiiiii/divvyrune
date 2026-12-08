@@ -54,10 +54,10 @@ class StoreAssets {
     // ---------- icon ----------
 
     /**
-     * Brett's logo build, drawn in the wireframe look: the input splits; half splits again, a quarter leaving on the
-     * left; the rest joins the other half and winds out to the right.
+     * Brett's logo build, drawn in the wireframe look: the input joins a loop, crosses the bridge and splits; one
+     * branch winds back over the bridge into the join, the rest leave left, down and right.
      */
-    private val logo = "..,..,IB,..,..,../..,..,TB,..,..,../SR3,RL,ST6,BR,LB,BR/TR,LR,CR7,CT7,TR,LT"
+    private val logo = "..,IB,../..,CB7,BL/BR,X,SL5/SR6,ST7,TR"
 
     /** The logo build on the board as the game draws it, [cell] pixels a cell, centred in [w] × [h], marbles rolling. */
     private fun board(w: Int, h: Int, cell: Float, dx: Float = 0f): Bitmap {
@@ -74,8 +74,8 @@ class StoreAssets {
         return bmp
     }
 
-    /** The icon on a canvas [px] square that shows [viewDp] of the 108 dp adaptive-icon square; the build spans 62 dp. */
-    private fun icon(px: Int, viewDp: Float): Bitmap = board(px, px, 62f / 6 * px / viewDp)
+    /** The icon on a canvas [px] square that shows [viewDp] of the 108 dp adaptive-icon square; the build's 3 columns span 44 dp. */
+    private fun icon(px: Int, viewDp: Float): Bitmap = board(px, px, 44f / 3 * px / viewDp)
 
     /** The bare dark ground, for the adaptive icon's back layer. */
     private fun table(px: Int): Bitmap = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888).also {

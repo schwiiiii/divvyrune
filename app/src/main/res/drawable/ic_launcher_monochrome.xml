@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Themed icon: the logo build's lines on the game's curves. The input splits; a quarter leaves on the left, the rest
-     winds out to the right. -->
+<!-- Themed icon: the logo build's lines on the game's curves. The input joins a loop, crosses the bridge and splits;
+     one branch winds back over the bridge into the join, the rest leave left, down and right. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
     <path
-        android:pathData="M48.83,43.67 L48.83,54 M48.83,54 L48.83,64.33 M48.83,54 Q48.83,59.17 43.67,59.17 M43.67,59.17 L33.33,59.17 M33.33,59.17 Q28.17,59.17 28.17,64.33 M33.33,59.17 L23,59.17 M28.17,64.33 Q28.17,69.5 33.33,69.5 M33.33,69.5 L43.67,69.5 M43.67,69.5 L54,69.5 M48.83,64.33 Q48.83,69.5 54,69.5 M54,69.5 Q59.17,69.5 59.17,64.33 M59.17,64.33 Q59.17,59.17 64.33,59.17 M64.33,59.17 Q69.5,59.17 69.5,64.33 M69.5,64.33 Q69.5,69.5 74.67,69.5 M74.67,69.5 Q79.83,69.5 79.83,64.33 M79.83,64.33 Q79.83,59.17 85,59.17 M48.83,40.36 L48.83,43.67 M46.97,38.5 a1.86,1.86 0 1,0 3.72,0 a1.86,1.86 0 1,0 -3.72,0 Z"
+        android:pathData="M54,33.86 L54,39.33 M52.14,32 a1.86,1.86 0 1,0 3.72,0 a1.86,1.86 0 1,0 -3.72,0 Z M54,39.33 L54,54 M61.33,46.67 Q54,46.67 54,54 M68.67,54 Q68.67,46.67 61.33,46.67 M39.33,68.67 Q39.33,61.33 46.67,61.33 M54,54 L54,68.67 M46.67,61.33 L50.22,61.33 M57.78,61.33 L61.33,61.33 M61.33,61.33 Q68.67,61.33 68.67,54 M61.33,61.33 Q68.67,61.33 68.67,68.67 M46.67,76 L32,76 M46.67,76 Q39.33,76 39.33,68.67 M54,68.67 Q54,76 61.33,76 M54,68.67 L54,83.33 M54,68.67 Q54,76 46.67,76 M68.67,68.67 Q68.67,76 76,76"
         android:strokeWidth="1.8"
         android:strokeColor="#FFFFFFFF"
         android:strokeLineCap="round"
