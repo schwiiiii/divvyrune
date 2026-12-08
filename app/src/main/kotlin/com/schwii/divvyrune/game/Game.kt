@@ -31,6 +31,11 @@ import com.schwii.divvyrune.wood.Look
 import com.schwii.divvyrune.sound.Recipe
 import com.schwii.divvyrune.sound.Score
 import com.schwii.divvyrune.sound.SoundOut
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+/** Spare time (s) the sound works out ahead beyond the output's lag, for frames that come late. */
+private const val SOUND_MARGIN = 0.06f
 
 /** The sheet over the game, if any. */
 sealed interface Sheet {
@@ -130,6 +135,9 @@ class Game(
         score.setHolds(saves.runes(level.name))
         score.onHolds = { saves.putRunes(level.name, it) }
         board.onLiveTick = { tickSound() }
+        // notes worked out ahead no longer fit: forget them; on a pause or a new speed, the sound goes on from the board's tick
+        board.onHalt = { same -> out?.synth?.drop(); if (same) score.follow(board.soundSim) }
+        board.pitchOf = { score.pitchOf(it) }
     }
 
     // ---------- the sound lab ----------
@@ -159,16 +167,27 @@ class Game(
 
     private fun applyRecipe() {
         score.recipe = recipe
-        board.ticksPerSecond = recipe.tempo * 2   // the default speed is ×½
+        board.recipe = recipe
+        board.ticksPerSecond = recipe.tempo
         out?.synth?.tune(recipe)
     }
+
+    /** The sound lab's open tab. Not kept. */
+    var labTab by mutableStateOf(0)
 
     /** The sound lab's pretence: every way out right (true), every one wrong (false), or as they are (null). Not kept. */
     var pretend by mutableStateOf<Boolean?>(null)
 
     /** The sound lab's phone speaker preview: cuts what a phone's speaker can't play. Not kept. */
-    var phonePreview by mutableStateOf(false); private set
-    fun previewPhone(on: Boolean) { phonePreview = on; out?.synth?.phone = on }
+    /**
+     * Sound timing on this device: milliseconds sounds go out earlier than the output delay the phone reports
+     * (negative: later), for outputs that report it wrong. Kept on the device, not part of the tuning.
+     */
+    var soundEarly by mutableStateOf(saves.soundEarly); private set
+    fun setSoundEarly(ms: Int, keep: Boolean = true) { soundEarly = ms; if (keep) saves.soundEarly = ms; out?.synth?.extraDelay = ms / 1000f }
+    /** The output delay the phone reports now (ms), or null without sound. */
+    val outputDelayMs: Int? get() = out?.synth?.let { (it.outputDelay * 1000).roundToInt() }
+
 
     /** Plays [role]'s sound on its own, three notes up the chord. */
     fun hear(role: com.schwii.divvyrune.sound.Role) {
@@ -176,20 +195,32 @@ class Game(
         if (resumed && soundOn) synth.play(score.preview(role, Look.wire), score.mix)
     }
 
-    init { applyRecipe() }
+    init { applyRecipe(); out?.synth?.extraDelay = soundEarly / 1000f }
 
     fun showSoundLab() { if (labUnlocked) sheet = Sheet.SoundLab }
 
-    /** One tick of live play, heard: quietly thinner at ×4, silent at ×16. */
+    /**
+     * One tick of live play, heard (silent past ×2, as tests fast-forward). The sound works out its ticks on its own
+     * copy of the run, ahead of the board by more than the output lags, so every note can go out that much early and
+     * still sound at its exact moment, however close together; flashes wait for the board to show their tick.
+     * Stepping while paused works out just the tick shown (its notes as late as the output lags, spaced as they are).
+     */
     private fun tickSound() {
-        val notes = score.tick(board.sim, board.graph, board.level, board.cycles.cycle, maxOf(1, levelIndex - firstLevel + 1), LEVELS.size,
-            { pretend ?: (board.exitTag(it).second != com.schwii.divvyrune.wood.ExitTone.BAD) }, Look.wire,
-            1f / (board.ticksPerSecond * board.speed), if (board.speed > 1f) 3 else recipe.maxVoices)
-        val heard = soundOn && board.speed < 16f
-        if (heard) board.flash(score.flashes)   // only what's heard flashes
+        val tickS = 1f / (board.ticksPerSecond * board.speed)
+        val heard = soundOn && board.speed <= 2f
+        val synth = out?.synth
+        val lag = synth?.let { max(0f, it.outputDelay + it.extraDelay) } ?: 0f
+        val ahead = if (board.playing) kotlin.math.ceil((lag + SOUND_MARGIN) / tickS).toInt().coerceIn(1, 64) else 0
+        while (board.soundSim.tick < board.sim.tick + ahead) {
+            board.stepSound()
+            val k = board.soundSim.tick
+            val notes = score.tick(board.soundSim, board.graph, board.level, board.soundCycles.cycle, maxOf(1, levelIndex - firstLevel + 1), LEVELS.size,
+                { pretend ?: (board.exitTag(it).second != com.schwii.divvyrune.wood.ExitTone.BAD) }, Look.wire,
+                tickS, ahead = (k - board.sim.tick) * tickS - board.lateSeconds)
+            if (heard) board.flashAt(k, score.flashes)   // only what's heard flashes
+            if (synth != null) { if (heard) synth.play(notes, score.mix) else synth.steer(score.mix) }
+        }
         board.warbleTo(if (heard) score.mix.flange / recipe.flangeMax.coerceAtLeast(0.01f) else 0f, score.mix.flangeRate)   // and only a heard warble ripples
-        val synth = out?.synth ?: return
-        if (heard) synth.play(notes, score.mix) else synth.steer(score.mix)
     }
 
     /** Whether the game plays its sound; saved. */

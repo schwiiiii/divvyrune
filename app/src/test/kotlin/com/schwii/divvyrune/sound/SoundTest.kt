@@ -26,14 +26,14 @@ class SoundTest {
 
     /** A level's build, its sim, and a score, run a tick at a time. */
     private inner class Run(code: String, val level: Level, seed: Int = 1) {
-        val graph: Graph = buildGraph(decodeGrid(code).tiles!!, level)
+        val graph: Graph = decodeGrid(code).let { d -> buildGraph(d.tiles!!, level, com.schwii.divvyrune.engine.MachineLib(d.machines.mapValues { com.schwii.divvyrune.engine.MachineDef(it.value) })) }
         val sim = Sim(graph, level)
         val cycles = CycleFinder(sim).also { it.observe() }
         val score = Score(Random(seed))
         val number = com.schwii.divvyrune.engine.LEVELS.indexOf(level) + 1
-        fun tick(right: Boolean, voices: Int = Recipe().maxVoices): List<Note> {
+        fun tick(right: Boolean, ahead: Float = 0f): List<Note> {
             sim.step(); cycles.observe()
-            return score.tick(sim, graph, level, cycles.cycle, number, 17, { right }, wire = false, tickSeconds = 1 / 3f, maxVoices = voices)
+            return score.tick(sim, graph, level, cycles.cycle, number, 17, { right }, wire = false, tickSeconds = 1 / 3f, ahead = ahead)
         }
     }
 
@@ -121,6 +121,68 @@ class SoundTest {
         assertTrue("the loop is found", notes.any { it.inst == Inst.DRUM })
     }
 
+    @Test fun `single-note pile pitches sound each meeting as one note, the others a note per marble`() {
+        val most = HashMap<PilePitch, Int>()
+        for (p in PilePitch.entries) {
+            val run = Run(seventeenth, levelNamed("Seventeenth"))
+            run.score.recipe = Recipe(buildUp = false, ensemble = false, pilePitch = p)
+            repeat(400) {
+                val bells = run.tick(false).filter { it.inst == Inst.BELL }
+                val piles = run.score.flashes.filter { it.role == Role.STACK && it.node >= 0 }.map { it.node }.distinct().size
+                bells.forEach { assertTrue(it.freq.isFinite() && it.freq > 20f) }
+                if (piles > 0) most[p] = maxOf(most[p] ?: 0, bells.size - piles)
+            }
+        }
+        for (p in listOf(PilePitch.SUM, PilePitch.MOD, PilePitch.SIZE)) assertEquals("$p", 0, most[p])
+        for (p in listOf(PilePitch.EACH, PilePitch.RISE)) assertTrue("$p ${most[p]}", (most[p] ?: 0) > 0)
+    }
+
+    @Test fun `notes go out early by the output's delay, never before now`() {
+        val synth = Synth(48000)
+        synth.outputDelay = 0.1f
+        synth.extraDelay = 0.05f
+        val buf = FloatArray(Synth.BLOCK * 2)
+        // a note due in 0.4 s starts 0.15 s early
+        synth.play(listOf(Note(Inst.BELL, 440f, 0.5f, 0f, 0.3f, 0.4f)), Mix(master = 0.5f))
+        fun firstSound(): Int { var at = 0; while (at < 48000) { synth.render(buf, Synth.BLOCK); val i = buf.indexOfFirst { abs(it) > 1e-6f }; if (i >= 0) return at + i / 2; at += Synth.BLOCK }; return -1 }
+        val start = firstSound()
+        assertTrue("started at sample $start", start in 11990..12010)
+    }
+
+    @Test fun `notes due sooner than the output's delay keep their spacing, and dropped notes never sound`() {
+        fun firstSound(notes: List<Note>, drop: Boolean = false): Int {
+            val synth = Synth(48000)
+            synth.outputDelay = 0.25f
+            synth.play(notes, Mix(master = 0.5f))
+            if (drop) synth.drop()
+            val buf = FloatArray(Synth.BLOCK * 2)
+            var at = 0
+            while (at < 48000) { synth.render(buf, Synth.BLOCK); val i = buf.indexOfFirst { abs(it) > 1e-6f }; if (i >= 0) return at + i / 2; at += Synth.BLOCK }
+            return -1
+        }
+        fun click(gain: Float, delay: Float) = Note(Inst.BELL, 440f, gain, 0f, 0.3f, delay)
+        // two notes 0.1 s apart, both due sooner than the lag: they start late together, still 0.1 s apart
+        val a = firstSound(listOf(click(0.5f, 0.05f), click(0.5f, 0.15f)))
+        val b = firstSound(listOf(click(0f, 0.05f), click(0.5f, 0.15f)))
+        assertTrue("the first starts at once ($a)", a in 0..10)
+        assertTrue("the second 0.1 s later (${b - a})", b - a in 4790..4810)
+        assertEquals("a dropped note never sounds", -1, firstSound(listOf(click(0.5f, 0.3f)), drop = true))
+    }
+
+    @Test fun `a way out shows glass shards, and every sound's visuals come with its flashes`() {
+        assertTrue(Visual.SHARDS in Recipe().part(Role.VANISH).shows)
+        val r = Run(ninths, levelNamed("Ninths"))
+        var vanished = 0
+        repeat(200) {
+            r.tick(true)
+            for (f in r.score.flashes.filter { it.role == Role.VANISH && it.marble >= 0 }) {
+                vanished++
+                assertTrue("a way out's marble sounds at its way out", r.graph.nodes[f.place].kind == com.schwii.divvyrune.engine.Kind.OUT)
+            }
+        }
+        assertTrue(vanished > 10)
+    }
+
     @Test fun `every instrument renders a finite sound`() {
         val synth = Synth(48000)
         for (i in Inst.entries) synth.play(listOf(Note(i, 220f, 0.5f, 0f, 0.5f)), Mix(master = 0.5f))
@@ -137,7 +199,7 @@ class SoundTest {
 
     @Test fun `the sound lab copies only what it changed`() {
         assertEquals("{}", Recipe().changes())
-        val r = Recipe(master = 0.3f, splitEvery = true, parts = Recipe.PARTS + (Role.JOIN to Recipe.PARTS.getValue(Role.JOIN).copy(inst = Inst.BELL)))
+        val r = Recipe(master = 0.3f, splitEvery = false, parts = Recipe.PARTS + (Role.JOIN to Recipe.PARTS.getValue(Role.JOIN).copy(inst = Inst.BELL)))
         val c = kotlinx.serialization.json.Json.parseToJsonElement(r.changes()).let { it as kotlinx.serialization.json.JsonObject }
         assertEquals(setOf("master", "splitEvery", "parts"), c.keys)
         assertEquals(setOf("JOIN"), (c["parts"] as kotlinx.serialization.json.JsonObject).keys)
@@ -158,9 +220,9 @@ class SoundTest {
             }
             return sounded to passes
         }
-        val (once, all) = heard(Recipe())
+        val (once, all) = heard(Recipe(splitEvery = false))
         assertTrue("once a round: $once of $all", once in 1 until all)
-        val (every, all2) = heard(Recipe(splitEvery = true))
+        val (every, all2) = heard(Recipe())
         assertEquals(all2, every)
     }
 
@@ -201,15 +263,15 @@ class SoundTest {
         assertTrue(flips(true) > 0)
     }
 
-    @Test fun `drive, crush and the phone preview keep the output finite`() {
-        val synth = Synth(44100).apply { drive = 1f; crush = 1f; phone = true }
+    @Test fun `drive and crush keep the output finite`() {
+        val synth = Synth(44100).apply { drive = 1f; crush = 1f }
         val run = Run(ninths, levelNamed("Ninths"))
         val buf = FloatArray(44100 / 3 * 2)
         repeat(60) { synth.play(run.tick(true), run.score.mix); synth.render(buf, 44100 / 3); assertTrue(buf.all { it.isFinite() && kotlin.math.abs(it) <= 1f }) }
     }
 
-    @Test fun `a splitter sounds once a round`() {
-        val r = Run(ninths, levelNamed("Ninths"))
+    @Test fun `a splitter sounds once a round, when asked`() {
+        val r = Run(ninths, levelNamed("Ninths")).also { it.score.recipe = Recipe(splitEvery = false) }
         repeat(200) { r.tick(true) }
         var rounds = 0; var heard = 0
         repeat(90) {
@@ -220,6 +282,59 @@ class SoundTest {
         }
         assertTrue(rounds > 0)
         assertEquals(rounds, heard)
+    }
+
+    /** Brett's build: two machines, one inside the other's reach, and the settings that hid most of its splitters. */
+    private val machines = "IB,../#c4fba3.0,#750a6e.3/CB7,TL;#c4fba3=..,IB,../RB,ST7,LB/TR,CB7,ST5;#750a6e=..,IB,../..,CB7,BL/CL7,ST7,BT/RT,ST7,LT"
+
+    @Test fun `every marble crossing out of a splitter sounds, accents only make beats louder, at any marble speed`() {
+        for (speeds in listOf(null, com.schwii.divvyrune.engine.SpeedRule(1, -1, 16, 16))) {
+            val run = Run(machines, levelNamed("Quarter back"))
+            val sim = Sim(run.graph, run.level, speeds)
+            val cycles = CycleFinder(sim).also { it.observe() }
+            run.score.recipe = Recipe(buildUp = false, accents = true, accentGain = 2f, ensemble = false, settle = false)
+            var crossed = 0; var heard = 0
+            repeat(300) {
+                sim.step(); cycles.observe()
+                val notes = run.score.tick(sim, run.graph, run.level, cycles.cycle, 1, 17, { true }, wire = false, tickSeconds = 1 / 3f)
+                notes.forEach { assertTrue(it.gain > 0f) }
+                val out = sim.crossings.filter { sim.n[it.from].kind == com.schwii.divvyrune.engine.Kind.SPLIT }
+                crossed += out.size
+                heard += out.count { c -> run.score.flashes.any { it.marble == c.id && it.role == Role.SPLIT } }
+            }
+            assertTrue(crossed > 300)
+            assertEquals("speeds $speeds", crossed, heard)
+        }
+    }
+
+    @Test fun `sounds and flashes come as the marble crosses the edge, halfway through its move`() {
+        val run = Run(ninths, levelNamed("Ninths")).also { it.score.recipe = Recipe(buildUp = false, humanize = 0f, strum = 0f, parts = Recipe.PARTS + listOf(Role.PAD, Role.BLOOM).associateWith { r -> Recipe.PARTS.getValue(r).copy(on = false) }) }
+        repeat(100) {
+            val notes = run.tick(true)
+            notes.forEach { assertEquals(0.5f / 3f, it.delay, 1e-4f) }
+            run.score.flashes.forEach { assertEquals(0.5f / 3f, it.delay, 1e-4f) }
+        }
+    }
+
+    @Test fun `entering and leaving splitters, convergers, bridges and machines each sound when on`() {
+        val more = listOf(Role.SPLIT_IN, Role.JOIN_OUT, Role.BRIDGE_IN, Role.BRIDGE_OUT, Role.MACHINE_IN, Role.MACHINE_OUT)
+        val heard = HashMap<Role, Int>()
+        for ((code, name) in listOf(ninths to "Ninths", machines to "Quarter back")) {
+            val run = Run(code, levelNamed(name))
+            run.score.recipe = Recipe(buildUp = false, parts = Recipe.PARTS + more.associateWith { Recipe.PARTS.getValue(it).copy(on = true) })
+            repeat(200) { run.tick(true); run.score.flashes.filter { it.marble >= 0 }.forEach { heard.merge(it.role, 1, Int::plus) } }
+        }
+        for (r in more) assertTrue("$r in $heard", (heard[r] ?: 0) > 0)
+        // a machine's sides: one marble enters per marble the build's input sends, and as many leave
+        val run = Run(machines, levelNamed("Quarter back"))
+        run.score.recipe = Recipe(buildUp = false, parts = Recipe.PARTS + more.associateWith { Recipe.PARTS.getValue(it).copy(on = true) })
+        var ins = 0; var crossings = 0
+        repeat(200) {
+            run.tick(true)
+            crossings += run.sim.crossings.count { run.graph.nodes[it.to].inPort != com.schwii.divvyrune.engine.NONE }
+            ins += run.score.flashes.count { it.marble >= 0 && it.role == Role.MACHINE_IN }
+        }
+        assertEquals(crossings, ins)
     }
 
     @Test fun `the rune comes from the build`() {
@@ -256,11 +371,27 @@ class SoundTest {
         assertNotEquals(at, again.score.tides.first { it.key == "filter" }.angle)
     }
 
-    @Test fun `busy speeds play fewer notes`() {
+    @Test fun `every marble reaching a way out is its own note, even when several arrive together`() {
         val r = Run(seventeenth, levelNamed("Seventeenth"))
+        var together = 0
         repeat(300) {
-            val n = r.tick(true, voices = 3)
-            assertTrue(n.size <= 3 * 4 + 4 + 4)   // three sounds with their layers, the solved chord, the chord pad
+            r.tick(true)
+            val out = r.sim.crossings.filter { r.graph.nodes[it.to].kind == com.schwii.divvyrune.engine.Kind.OUT }
+            val sounded = r.score.flashes.filter { it.role == Role.VANISH && it.marble >= 0 }
+            assertEquals(out.map { it.id }.sorted(), sounded.map { it.marble }.sorted())
+            if (out.groupBy { it.at }.values.any { it.size > 1 }) together++
+        }
+        assertTrue("some marbles leave at the same moment", together > 0)
+    }
+
+    @Test fun `notes worked out ahead keep their moments, and flashes keep theirs from when the tick is drawn`() {
+        val a = Run(ninths, levelNamed("Ninths"), seed = 3)
+        val b = Run(ninths, levelNamed("Ninths"), seed = 3)
+        repeat(120) {
+            val now = a.tick(true); val early = b.tick(true, ahead = 0.5f)
+            assertEquals(now.size, early.size)
+            now.zip(early).forEach { (x, y) -> assertEquals(x.delay + 0.5f, y.delay, 1e-5f) }
+            assertEquals(a.score.flashes.map { it.delay }, b.score.flashes.map { it.delay })
         }
     }
 

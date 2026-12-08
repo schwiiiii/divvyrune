@@ -327,13 +327,16 @@ private fun Toolbar(game: Game) {
             board.playing = !board.playing
         }
         // paused, the speed button steps one tick at a time instead
-        if (playing || board.checking) Tool("Speed", Modifier.weight(1f), text = if (speed < 1f) "×½" else "×${speed.toInt()}") {
-            board.speed = when (board.speed) { 0.5f -> 1f; 1f -> 4f; 4f -> 16f; else -> 0.5f }; speed = board.speed
+        if (playing || board.checking) Tool("Speed", Modifier.weight(1f), text = speedLabel(speed)) {
+            board.speed = when (board.speed) { 0.25f -> 0.5f; 0.5f -> 1f; 1f -> 2f; else -> 0.25f }; speed = board.speed
         } else Tool("Step", Modifier.weight(1f), icon = { stepIcon(it) }) { board.stepOnce() }
         val spots = LocalGuideSpots.current
         Tool("Check", Modifier.weight(1f).onGloballyPositioned { spots.check = it.boundsInRoot() }, check = true, enabled = !board.checking, icon = { checkIcon(it) }) { game.startCheck() }
     }
 }
+
+/** The speed button's label: ×¼, ×½, ×1, ×2. */
+private fun speedLabel(s: Float) = when (s) { 0.25f -> "×¼"; 0.5f -> "×½"; else -> "×${s.toInt()}" }
 
 /** A toolbar button: an icon (or bold [text]) over a small label. Select lights up dark when on; Check is green. */
 @Composable

@@ -98,7 +98,8 @@ class WirePainter : Painter() {
             Kind.BRIDGE -> {
                 route(p, x, y, z, opp(t.out), t.out); stroke(c, p, z, col)
                 val q = Path(); route(q, x, y, z, opp(t.inSide), t.inSide)
-                stroke(c, q, z, ground, width(z) * 3.2f)   // a gap where the other line passes over
+                // a gap where the other line passes over, cut square at the cell's edges so it never eats the neighbours' lines
+                line.strokeCap = Paint.Cap.BUTT; stroke(c, q, z, ground, width(z) * 3.2f); line.strokeCap = Paint.Cap.ROUND
                 stroke(c, q, z, col)
             }
             Kind.OUT -> {
@@ -153,8 +154,20 @@ class WirePainter : Painter() {
     override fun ripple(c: Canvas, x: Float, y: Float, z: Float, t: Float, color: Int, alpha: Float) =
         rings(c, x, y, 3.4f * unit, 3.4f * unit * 4.5f, t, color, alpha, 1.4f * unit)
 
-    override fun marble(c: Canvas, x: Float, y: Float, z: Float, alpha: Float) {
-        fill.color = rgba(191, 233, 255, alpha.toDouble())
-        c.drawCircle(x, y, 3.4f * unit, fill)   // the same size on screen at every zoom, like the lines
+    override fun marble(c: Canvas, x: Float, y: Float, z: Float, alpha: Float, grow: Float, warm: Float, hue: Float) {
+        fun mix(p: Int, q: Int) = (p + (q - p) * warm).toInt()
+        fill.color = if (hue >= 0f) hsv(hue, 0.45f, 1f, alpha) else rgba(mix(191, 255), mix(233, 200), mix(255, 120), alpha.toDouble())
+        c.drawCircle(x, y, 3.4f * unit * grow, fill)   // the same size on screen at every zoom, like the lines
+    }
+
+    override fun marbleColor(hue: Float): Int = if (hue >= 0f) hsv(hue, 0.45f, 1f, 1f) else rgba(191, 233, 255, 1.0)
+
+    private val trailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.BUTT }
+
+    override fun trail(c: Canvas, x0: Float, y0: Float, x1: Float, y1: Float, z: Float, color: Int, alpha: Float, w: Float) {
+        trailPaint.color = color
+        trailPaint.alpha = (alpha.coerceIn(0f, 1f) * 255).toInt()
+        trailPaint.strokeWidth = 3.4f * unit * 1.4f * w
+        c.drawLine(x0, y0, x1, y1, trailPaint)
     }
 }

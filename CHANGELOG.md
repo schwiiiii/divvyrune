@@ -38,10 +38,35 @@ First release.
   included, along with the rune voices, each rune's depth, accents, the room, echo and compressor. New sounds can be
   switched on there: marbles joining or leaving a pile, a pile rolling on, a way out coming right, the loop being
   found; and new percussion: shaker, clap, snare, drum, wood block and cowbell.
+- The sound lab has experiments: splitters and convergers that slow marbles down or speed them up by their ratio
+  (a 3-way splitter to a third, a 2-input converger to double, multiplying along the path, between limits you set;
+  live play only), piles drawn as one drop as wide as the cube root of its marbles (up to a size you set) that warms
+  with its size, and new ways to pitch a pile (strummed, up the chord, or one note from its sum, its sum folded into
+  an octave, or its size).
+- Marbles in a pile heading into a splitter are drawn going the way they'll be dealt, and the splitter's flipper moves
+  once per pile instead of flicking between branches.
+- More sound lab experiments: fading trails behind the marbles, marble colours, and a switch for the splitter's
+  highlight. A marble's colour, its trail's length and a drop's size can each follow its speed, pile size, pitch,
+  how far it has come, its input or a value of its own.
+- Every piece sounds as a marble crosses its edge: entering and leaving splitters, convergers, bridges and machines,
+  leaving an input and leaving the build each have their own sound in the sound lab (the new ones off to start).
+  Sounds and flashes come the moment a marble crosses, at any marble speed, not as it sets off from a cell's middle.
+- Every sound that's on plays: no cap on sounds a tick, splitters and convergers sound for every marble, and loop
+  accents (now off to start) only make beats louder, never silence the rest.
+- The sound lab has tabs: Sounds, Harmony, Rhythm, Mix, Runes and Experiments.
+- Sounds go out early by the delay your phone reports for its speaker or Bluetooth headphones, so they land as the
+  marble crosses; a sound lab knob nudges it for phones that report it wrong.
+- Each sound picks what it shows: the piece pulsing, a ripple, a glow, a shockwave, glass shards, paint splatter or
+  sparks, flying the way the marble was going and as fast. Ways out shatter into glass to start. The lab sets their
+  colour (the sound's, the marble's or white) and what their size follows.
+- The sound lab's phone speaker preview is gone: the lab plays on the phone itself.
+- The sound lab's switch for showing sounds sits with what sounds show, at the top of the Sounds tab.
 - When the flange rune swells and the sound starts to warble, the board ripples gently with it, its lines unbroken.
 - Runes: lit runes turn as the build plays; tap one to hold it where it is (it dims) and hear what it moves. Held
   runes stay held on that level.
-- A slower speed, ×½, is the new default; the speed button runs ×½, ×1, ×4, ×16. ×16 plays silently.
+- The speed button runs ×¼, ×½, ×1 (the default, the old ×½) and ×2; the old ×4 and ×16 are gone.
+- You hear what you see: every marble's sound plays at the exact moment it crosses, however close together, even
+  over Bluetooth; marbles sounding the same note at once each play their own note, from where they are.
 - A build needs at least two pieces to pass; levels a single piece could solve are gone.
 - Machines: a level's best builds (fewest pieces, smallest area) become machines you can place in other
   levels as a single piece, from the Machines button in the tray. A machine keeps the sides it was built with and
@@ -55,7 +80,9 @@ First release.
 - Settings (the gear in the top strip): switch between the wood look and a wireframe look, white lines and dots on
   dark across the whole app, with no arrows, just faint dots where grid lines meet (machines show their own finer grid): lines keep one width on screen at every zoom, and each splitter
   lights only the branch its next marble takes.
-- A new icon: the logo build's lines in the wireframe look, splitting, joining and winding out.
+- A new icon: the logo build's lines in the wireframe look, joining, crossing, splitting and looping back, its lines
+  running off the edges.
+- In the wireframe look, a bridge no longer nicks the end of the line running into it from above or the left.
 - Blocks fill their cells, so neighbouring pieces meet without gaps.
 - The wood look follows the wireframe: wide carved channels and glass marbles that keep their size at every zoom, lit
   softly from the top left; no arrows; machines as one maple slab with their channels carved in. As in the

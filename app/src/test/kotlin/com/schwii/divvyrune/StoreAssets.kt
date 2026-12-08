@@ -27,6 +27,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import kotlin.math.abs
 
 /**
  * Draws the launcher icon, the store icon, the feature graphic and the store screenshots with the game's own
@@ -54,19 +55,21 @@ class StoreAssets {
     // ---------- icon ----------
 
     /**
-     * Brett's logo build, drawn in the wireframe look: the input splits; half splits again, a quarter leaving on the
-     * left; the rest joins the other half and winds out to the right.
+     * Brett's logo build, drawn in the wireframe look: the input joins a loop, crosses the bridge and splits; one
+     * branch winds back over the bridge into the join, the rest leave left, down and right.
      */
-    private val logo = "..,..,IB,..,..,../..,..,TB,..,..,../SR3,RL,ST6,BR,LB,BR/TR,LR,CR7,CT7,TR,LT"
+    private val logo = "..,IB,../..,CB7,BL/BR,X,SL5/SR6,ST6,TR"
 
-    /** The logo build on the board as the game draws it, [cell] pixels a cell, centred in [w] × [h], marbles rolling. */
+    /** The logo build's bare lines, [cell] pixels a cell, its bridge at the centre of [w] × [h], inputs and ways out running off the edges. */
     private fun board(w: Int, h: Int, cell: Float, dx: Float = 0f): Bitmap {
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val level = com.schwii.divvyrune.engine.Level("logo", 2, listOf(null, null))
         Look.wire = true
-        val state = BoardState(level, decodeGrid(logo).tiles!!, cell / 24f).apply { z = cell }
-        state.fit(w.toFloat(), h.toFloat())
-        state.ox += dx
+        val tiles = decodeGrid(logo).tiles!!
+        val state = BoardState(level, tiles, cell / 24f).apply { z = cell }
+        val bridge = tiles.entries.single { it.value.kind == com.schwii.divvyrune.engine.Kind.BRIDGE }.key
+        state.ox = w / 2f - (bridge.x + 0.5f) * cell + dx
+        state.oy = h / 2f - (bridge.y + 0.5f) * cell
         repeat(41) { state.step() }
         state.advance(0f)
         BoardRenderer(state, reduceMotion = true, bare = true).draw(Canvas(bmp), w, h)
@@ -74,8 +77,8 @@ class StoreAssets {
         return bmp
     }
 
-    /** The icon on a canvas [px] square that shows [viewDp] of the 108 dp adaptive-icon square; the build spans 62 dp. */
-    private fun icon(px: Int, viewDp: Float): Bitmap = board(px, px, 62f / 6 * px / viewDp)
+    /** The icon on a canvas [px] square that shows [viewDp] of the 108 dp adaptive-icon square; the build's 3 columns span 44 dp. */
+    private fun icon(px: Int, viewDp: Float): Bitmap = board(px, px, 44f / 3 * px / viewDp)
 
     /** The bare dark ground, for the adaptive icon's back layer. */
     private fun table(px: Int): Bitmap = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888).also {
@@ -94,16 +97,31 @@ class StoreAssets {
 
     // ---------- feature graphic ----------
 
+    /** How wide a stem of [p]'s font draws, in pixels, measured across the middle of an "l". */
+    private fun stem(p: Paint): Float {
+        val b = Bitmap.createBitmap(200, 200, Bitmap.Config.ARGB_8888)
+        Canvas(b).drawText("l", 100f, 150f, Paint(p).apply { color = android.graphics.Color.WHITE; textAlign = Paint.Align.CENTER })
+        val y = 150 - (p.textSize * 0.35f).toInt()
+        return (0 until 200).sumOf { x -> (b.getPixel(x, y) ushr 24).toDouble() / 255 }.toFloat()   // coverage, so anti-aliased edges count in part
+    }
+
     @Test fun featureGraphic() {
-        val w = 1024; val h = 500
-        val bmp = board(w, h, 70f, dx = -230f)
-        Look.wire = true
+        val w = 1024; val h = 500; val cell = 70f
+        val right = w - 48f
+        // the name's weight: the one whose stems are as wide as the logo's lines (WirePainter: 2.2 dp, a cell 24 dp)
+        val line = 2.2f * cell / 24f
+        val title = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Fonts.label; textSize = 84f; textAlign = Paint.Align.RIGHT }
+        val weight = (200..1000 step 10).minBy { wt -> title.fontVariationSettings = "'wght' $wt"; abs(stem(title) - line) }
+        title.fontVariationSettings = "'wght' $weight"
+        // the logo, its bridge 282 px in; its lines run off the top, bottom and left, and the right one runs on under
+        // the name as its underline, ending with it
+        val bmp = table(w).let { Bitmap.createBitmap(it, 0, 0, w, h) }
         val c = Canvas(bmp)
-        val title = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = Fonts.label; Fonts.labelVariation?.let { fontVariationSettings = it }
-            color = Palette.ink; textSize = 84f; textAlign = Paint.Align.RIGHT
-        }
-        c.drawText("Divvyrune", w - 48f, h / 2f + 30f, title)   // just the name, level with the logo's middle
+        c.drawBitmap(board(right.toInt(), h, cell, dx = 282f - right / 2f), 0f, 0f, null)
+        val under = h / 2f + cell   // the right way out leaves a cell below the bridge
+        Look.wire = true
+        title.color = Palette.ink
+        c.drawText("Divvyrune", right, under - line / 2 - 10f - title.fontMetrics.descent, title)   // descenders clear the line
         Look.wire = false
         bmp.saveTo(File(store, "featureGraphic.png"))
     }

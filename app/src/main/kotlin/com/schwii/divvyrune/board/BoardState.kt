@@ -54,9 +54,13 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
     var camVersion by mutableIntStateOf(0); private set
 
     /** Animation: ticks per second at speed 1, the speed multiplier, and how far between ticks this frame is. */
-    var playing by mutableStateOf(true)
-    /** The speed multiplier: ½ (the default, 3 ticks a second), 1, 4 or 16. */
-    var speed = 0.5f
+    var playing: Boolean
+        get() = playingState
+        set(v) { if (playingState && !v) halt(true); playingState = v }
+    private var playingState by mutableStateOf(true)
+    /** The speed multiplier: ¼, ½, 1 (the default) or 2. */
+    var speed = 1f
+        set(v) { if (field != v) { field = v; halt(true) } }
     var alpha = 1f; private set
     private var acc = 0f
     /** Each flipper's current angle, easing toward the channel it points at next. */
@@ -77,22 +81,59 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
     var onCheckDone: ((Snapshot?, Snapshot) -> Unit)? = null
     /** Called after every tick of live play (not Check's), for the sound. */
     var onLiveTick: (() -> Unit)? = null
+    /**
+     * Called when the sound's notes not yet heard no longer fit: play paused or changed speed ([same] true: the sound
+     * goes on with [soundSim], now a copy of [sim]) or the run restarted (false: a new sim).
+     */
+    var onHalt: ((same: Boolean) -> Unit)? = null
+
+    /**
+     * The sound's own copy of the run, a few ticks ahead of [sim] while playing, so notes can go out as early as the
+     * output lags and still each sound at its exact moment. The board shows [sim]; flashes wait for their tick.
+     */
+    lateinit var soundSim: Sim; private set
+    lateinit var soundCycles: CycleFinder; private set
+    fun stepSound() { soundSim.step(); soundCycles.observe() }
+    private val laterFlashes = ArrayDeque<Pair<Int, List<com.schwii.divvyrune.sound.Flash>>>()
+    /** Flashes [sounds] from tick [tick] of [soundSim] once the board shows that tick. */
+    fun flashAt(tick: Int, sounds: List<com.schwii.divvyrune.sound.Flash>) { if (sounds.isNotEmpty()) laterFlashes += tick to sounds }
+    /** How long ago (s) the tick just shown was due: frames come when they come. */
+    val lateSeconds get() = if (playing) acc / 1000f else 0f
+
+    private fun halt(same: Boolean) {
+        if (!::sim.isInitialized) return
+        soundSim = sim.copy(); soundCycles = cycles.copy(soundSim)
+        laterFlashes.clear()
+        onHalt?.invoke(same)
+    }
+
+    /** After a live tick: the sound catches up, then what it heard for this tick flashes. */
+    private fun liveTick() {
+        onLiveTick?.invoke()
+        while (laterFlashes.isNotEmpty() && laterFlashes.first().first <= sim.tick) flash(laterFlashes.removeFirst().second, acc)
+    }
 
     /** A sound that just played, for the board to flash: when (on [clockMs]), what made it, and how loud. */
     class Pulse(val at: Float, val role: com.schwii.divvyrune.sound.Role, val gain: Float)
     /** Recent sounds by the piece (node) that made them, and by the marble (item id). */
     val piecePulses = HashMap<Int, Pulse>()
     val marblePulses = HashMap<Int, Pulse>()
+    /** A burst due to start at [at] (on [clockMs]) for [role]: from marble [marble] (-1: none), or else piece [place]. */
+    class Burst(val at: Float, val role: com.schwii.divvyrune.sound.Role, val gain: Float, val marble: Int, val place: Int)
+    /** Bursts heard but not yet drawn: the renderer starts each where its marble is when its time comes. */
+    val bursts = ArrayList<Burst>()
     /** Milliseconds of animation so far, for the flashes. */
     var clockMs = 0f; private set
 
     /** Flashes what just sounded. */
-    fun flash(sounds: List<com.schwii.divvyrune.sound.Flash>) {
+    fun flash(sounds: List<com.schwii.divvyrune.sound.Flash>, lateMs: Float = 0f) {
         for (f in sounds) {
-            val p = Pulse(clockMs, f.role, f.gain)
+            val p = Pulse(clockMs - lateMs + f.delay * 1000f, f.role, f.gain)   // as it's heard: when the marble crosses
             if (f.node >= 0) piecePulses[f.node] = p
             if (f.marble >= 0) marblePulses[f.marble] = p
+            if ((f.marble >= 0 || f.lone) && recipe.part(f.role).shows.any { it in BURSTS }) bursts += Burst(p.at, f.role, f.gain, f.marble, f.place)
         }
+        if (bursts.size > 256) bursts.removeAll { clockMs - it.at > 1000f }
         if (marblePulses.size > 64) marblePulses.values.removeAll { clockMs - it.at > 1000f }
         if (piecePulses.size > 64) piecePulses.values.removeAll { clockMs - it.at > 1000f }
     }
@@ -116,6 +157,47 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
     var viewW = 0f; private set
     var viewH = 0f; private set
 
+    /**
+     * The sound's tuning, for the sound lab's experiments that change the board: marble speeds (live play only; a
+     * change restarts the run) and piles drawn as one drop.
+     */
+    var recipe = com.schwii.divvyrune.sound.Recipe()
+        set(v) { val was = speedRule(field); field = v; if (speedRule(v) != was && ::sim.isInitialized && !checking) restartSim() }
+
+    private fun speedRule(r: com.schwii.divvyrune.sound.Recipe): com.schwii.divvyrune.engine.SpeedRule? {
+        fun dir(s: com.schwii.divvyrune.sound.Speed) = when (s) { com.schwii.divvyrune.sound.Speed.SLOW -> -1; com.schwii.divvyrune.sound.Speed.FAST -> 1; else -> 0 }
+        return com.schwii.divvyrune.engine.SpeedRule(dir(r.speedSplit), dir(r.speedJoin), r.slowest, r.fastest).takeIf { it.on }
+    }
+
+    /** Whether marbles move at their own speeds now (live play with the speed experiment on). */
+    val speeding get() = sim.speeds?.on == true
+
+    /** The scale degree a marble carries (from the sound), for bindings. */
+    var pitchOf: (Int) -> Int? = { null }
+
+    /**
+     * Where marble [it] (travelling in a pile of [pile]) stands on [a], from 0 (least) to 1 (most): speed and pile on
+     * a log scale (speed between the slowest and fastest the lab allows, pile from 1 to 16), pitch across the lowest to
+     * highest degree, path over 40 cells, input by number, its own a value spread evenly by its number. FIXED is 1.
+     */
+    fun attr(a: com.schwii.divvyrune.sound.Attr, it: com.schwii.divvyrune.engine.Item?, pile: Int = 1): Float {
+        if (it == null) return if (a == com.schwii.divvyrune.sound.Attr.FIXED) 1f else 0f
+        val r = recipe
+        val t = when (a) {
+            com.schwii.divvyrune.sound.Attr.FIXED -> 1.0
+            com.schwii.divvyrune.sound.Attr.SPEED -> {
+                val lo = -kotlin.math.ln(r.slowest.toDouble()); val hi = kotlin.math.ln(r.fastest.toDouble())
+                (kotlin.math.ln(it.speed.toDouble()) - lo) / (hi - lo)
+            }
+            com.schwii.divvyrune.sound.Attr.PILE -> kotlin.math.log2(pile.toDouble()) / 4
+            com.schwii.divvyrune.sound.Attr.PITCH -> pitchOf(it.id)?.let { d -> (d - r.low).toDouble() / (r.high - r.low).coerceAtLeast(1) } ?: 0.5
+            com.schwii.divvyrune.sound.Attr.PATH -> it.steps / 40.0
+            com.schwii.divvyrune.sound.Attr.INPUT -> if (level.inputs.size <= 1) 0.0 else it.src.toDouble() / (level.inputs.size - 1)
+            com.schwii.divvyrune.sound.Attr.OWN -> (it.id * 0.6180339887).let { x -> x - kotlin.math.floor(x) }
+        }
+        return t.toFloat().coerceIn(0f, 1f)
+    }
+
     init { rebuild() }
 
     fun setBuild(level: Level, tiles: Tiles) { this.level = level; this.tiles = tiles; checking = false; rebuild() }
@@ -133,21 +215,22 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
     lateinit var cycles: CycleFinder; private set
 
     private fun restartSim() {
-        sim = Sim(graph, level)
+        sim = Sim(graph, level, if (checking) null else speedRule(recipe))
         cycles = CycleFinder(sim).also { it.observe() }
         flipperAngles.clear()
         acc = 0f
         outNode = assignOutputs(graph, level, sol)
         hist = List(level.out.size) { ArrayDeque() }
-        piecePulses.clear(); marblePulses.clear()
+        piecePulses.clear(); marblePulses.clear(); bursts.clear()
         stepMs = STEP_MS
+        halt(false)
     }
 
     fun startCheck() {
+        checking = true   // first, so the run takes one cell a tick whatever the speed experiment says
         restartSim()
         warbleTarget = 0f   // Check is silent
         w0 = null
-        checking = true
     }
 
     /** One Check tick; ends the run after the last. */
@@ -155,7 +238,11 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
         step()
         if (sim.tick == WARM_TICKS) w0 = sim.snap()
         if (sim.tick % 25 == 0) sampleHist()
-        if (sim.tick >= CHECK_TICKS) { checking = false; onCheckDone?.invoke(w0, sim.snap()) }
+        if (sim.tick >= CHECK_TICKS) {
+            checking = false
+            onCheckDone?.invoke(w0, sim.snap())
+            if (speedRule(recipe) != null) restartSim()   // live play goes back to the marbles' own speeds
+        }
     }
 
     /** Runs the Check in progress to its end at once. */
@@ -221,7 +308,7 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
         } else if (playing) {
             val tickMs = 1000f / (ticksPerSecond * speed)
             acc += dtMs.coerceAtMost(100f)
-            while (acc >= tickMs) { acc -= tickMs; step(); if (sim.tick % 8 == 0) sampleHist(); onLiveTick?.invoke() }
+            while (acc >= tickMs) { acc -= tickMs; step(); if (sim.tick % 8 == 0) sampleHist(); liveTick() }
             alpha = acc / tickMs
         } else if (stepMs < STEP_MS) {
             stepMs += dtMs.coerceAtMost(100f)
@@ -233,10 +320,11 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
     /** While paused: one tick on, animated. */
     fun stepOnce() {
         if (checking || playing) return
+        acc = 0f
         step()
         if (sim.tick % 8 == 0) sampleHist()
-        onLiveTick?.invoke()
-        acc = 0f; stepMs = 0f; alpha = 0f
+        liveTick()
+        stepMs = 0f; alpha = 0f
         frame++
     }
 
@@ -244,6 +332,7 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
     fun step() {
         sim.step()
         cycles.observe()
+        if (speeding) return   // marbles at their own speeds carry their own paths
         sim.n.forEachIndexed { i, sn ->
             for (it in sn.items) {
                 if (it.pf == i || it.at == i) continue
@@ -330,3 +419,7 @@ fun sideBetween(g: com.schwii.divvyrune.engine.Graph, i: Int, j: Int): Int {
         else -> dirTo(a.cell, b.cell)
     }
 }
+
+/** The visuals drawn as bursts: they fly from where the marble was when its sound played. */
+val BURSTS = setOf(com.schwii.divvyrune.sound.Visual.GLOW, com.schwii.divvyrune.sound.Visual.RING, com.schwii.divvyrune.sound.Visual.SHARDS,
+    com.schwii.divvyrune.sound.Visual.SPLATTER, com.schwii.divvyrune.sound.Visual.SPARKS)

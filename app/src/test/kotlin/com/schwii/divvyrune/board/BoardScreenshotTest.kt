@@ -10,6 +10,8 @@ import com.schwii.divvyrune.engine.Level
 import com.schwii.divvyrune.engine.Tile
 import com.schwii.divvyrune.engine.decodeGrid
 import com.schwii.divvyrune.engine.tilesOf
+import com.schwii.divvyrune.sound.Role
+import com.schwii.divvyrune.sound.Visual
 import org.junit.Assert.assertTrue
 import java.io.File
 import org.junit.Test
@@ -83,5 +85,87 @@ class BoardScreenshotTest {
             val s = BoardState(LEVELS.last(), tiles, density).apply { z = 40 * density; playing = false; warbleTo(1f, 0.15f); repeat(100) { advance(100f) } }
             render(s, 40, "board-warble-wire", still = false)
         } finally { com.schwii.divvyrune.wood.Look.wire = false }
+    }
+
+    @Test fun pileExperiments() {
+        // the sound lab's experiments on Seventeenth's loops: piles strung out (the game's way), piles as one warm
+        // drop, and marbles at their own speeds (slower after splitters, faster after convergers) mid-tick
+        val code = ".. .. .. .. .. .. IB ..\n.. BR LR LR LR LB TB ..\n.. BT RB RL BL TB TB ..\n.. CT3 CL3 BL BT TB TB ..\nBR CT5 SB5 SL7 LT CR5 X LB\nRT RL SR7 CL5 RB SR7 TL TB\n.. RB ST6 RT X TL .. TB\n.. TB TR LR CR6 LR LR CR6\n.. TB .. .. .. .. .. .."
+        val level = com.schwii.divvyrune.engine.levelNamed("Seventeenth")
+        fun state(r: com.schwii.divvyrune.sound.Recipe) = BoardState(level, decodeGrid(code).tiles!!, density).apply { z = 60 * density; recipe = r }
+        render(state(com.schwii.divvyrune.sound.Recipe()), 300, "board-piles-strung")
+        render(state(com.schwii.divvyrune.sound.Recipe(pileBall = true, pileTint = true)), 300, "board-piles-ball")
+        val speeds = com.schwii.divvyrune.sound.Recipe(speedSplit = com.schwii.divvyrune.sound.Speed.SLOW, speedJoin = com.schwii.divvyrune.sound.Speed.FAST)
+        val sped = state(speeds)
+        assertTrue(sped.speeding)
+        sped.fit(w.toFloat(), h.toFloat())
+        repeat(300) { sped.step() }
+        sped.playing = false
+        repeat(3) { sped.advance(0f) }
+        // halfway through the next tick
+        sped.stepOnce(); sped.advance(BoardState.STEP_MS / 2)
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        BoardRenderer(sped, reduceMotion = true).draw(Canvas(bmp), w, h)
+        File("src/test/screenshots/board-speeds.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        render(state(speeds.copy(pileBall = true, pileTint = true)), 300, "board-speeds-drops")
+        // trails and colours instead of the highlight: marbles coloured by pitch, trails longer the faster they go
+        val bound = state(speeds.copy(splitterHighlight = false, colourBy = com.schwii.divvyrune.sound.Attr.PATH,
+            trailBy = com.schwii.divvyrune.sound.Attr.SPEED, trailShort = 0.6f, trailLong = 2.5f, pileBall = true))
+        bound.fit(w.toFloat(), h.toFloat())
+        repeat(300) { bound.step() }
+        bound.playing = false
+        val trailed = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val r = BoardRenderer(bound, reduceMotion = true)
+        bound.stepOnce()
+        repeat(12) { bound.advance(BoardState.STEP_MS / 12); r.draw(Canvas(trailed), w, h) }   // a tick, frame by frame, so the trails build
+        bound.stepOnce()
+        repeat(12) { bound.advance(BoardState.STEP_MS / 12); r.draw(Canvas(trailed), w, h) }
+        File("src/test/screenshots/board-trails.png").outputStream().use { trailed.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test fun bursts() {
+        // Ninths playing, each sound showing a different burst: inputs glow, splitters spark, convergers splatter,
+        // ways out shatter into glass with a shockwave; frame by frame, as the bursts fly
+        val code = ".. BT .. .. .. ..\n.. RT BL .. .. ..\n.. BR CT6 BR LR LR\n.. RT SB7 SL7 LB ..\nRL BL BT CB6 TL ..\n.. RT X TL .. ..\n.. .. IT .. .. .."
+        val level = com.schwii.divvyrune.engine.levelNamed("Ninths")
+        val base = com.schwii.divvyrune.sound.Recipe.PARTS
+        val recipe = com.schwii.divvyrune.sound.Recipe(buildUp = false, parts = base +
+            (Role.APPEAR to base.getValue(Role.APPEAR).copy(shows = listOf(Visual.GLOW))) +
+            (Role.SPLIT to base.getValue(Role.SPLIT).copy(shows = listOf(Visual.SPARKS))) +
+            (Role.JOIN to base.getValue(Role.JOIN).copy(shows = listOf(Visual.SPLATTER))) +
+            (Role.VANISH to base.getValue(Role.VANISH).copy(shows = listOf(Visual.SHARDS, Visual.RING))))
+        for ((name, colour) in listOf("board-bursts" to com.schwii.divvyrune.sound.FlashColour.SOUND, "board-bursts-white" to com.schwii.divvyrune.sound.FlashColour.WHITE)) {
+            val s = BoardState(level, decodeGrid(code).tiles!!, density).apply { this.recipe = recipe.copy(flashColour = colour) }
+            val score = com.schwii.divvyrune.sound.Score(kotlin.random.Random(1)).also { it.recipe = s.recipe }
+            s.onLiveTick = {
+                score.tick(s.sim, s.graph, s.level, s.cycles.cycle, 5, 17, { true }, false, 1f / s.ticksPerSecond)
+                s.flash(score.flashes)
+            }
+            s.fit(w.toFloat(), h.toFloat())
+            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val best = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val r = BoardRenderer(s)
+            var most = 0
+            // the busiest frame of a few seconds' play
+            repeat(400) { s.advance(16f); r.draw(Canvas(bmp), w, h); if (it > 100 && r.effects.count > most) { most = r.effects.count; Canvas(best).drawBitmap(bmp, 0f, 0f, null) } }
+            assertTrue(s.bursts.size < 40)
+            assertTrue("bursts fly: $most", most >= 4)
+            File("src/test/screenshots/$name.png").outputStream().use { best.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+    }
+
+    @Test fun checkKeepsOneCellATick() {
+        // with marble speeds on, Check still runs the puzzle's own rule, and live play goes back to the speeds after
+        val code = ".. BT .. .. .. ..\n.. RT BL .. .. ..\n.. BR CT6 BR LR LR\n.. RT SB7 SL7 LB ..\nRL BL BT CB6 TL ..\n.. RT X TL .. ..\n.. .. IT .. .. .."
+        val s = BoardState(com.schwii.divvyrune.engine.levelNamed("Ninths"), decodeGrid(code).tiles!!, density)
+        s.recipe = com.schwii.divvyrune.sound.Recipe(speedSplit = com.schwii.divvyrune.sound.Speed.SLOW)
+        assertTrue(s.speeding)
+        var verdictSim: com.schwii.divvyrune.engine.Sim? = null
+        s.onCheckDone = { _, _ -> verdictSim = s.sim }
+        s.startCheck()
+        assertTrue(!s.speeding)
+        s.finishCheck()
+        assertTrue(verdictSim?.speeds == null)
+        assertTrue(s.speeding)
     }
 }

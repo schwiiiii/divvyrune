@@ -127,6 +127,8 @@ fun parseFrac(s: String): Frac? = s.split('/').mapNotNull { it.trim().toIntOrNul
     /** The sound lab: whether it's unlocked, and this device's tuning (null: the game's own). */
     val lab: Boolean = false,
     val recipe: com.schwii.divvyrune.sound.Recipe? = null,
+    /** This device's sound timing: milliseconds sounds go out early beyond the output delay it reports (negative: later). */
+    val soundEarly: Int = 0,
 )
 
 /** The save name of the level builder. */
@@ -186,6 +188,10 @@ class Saves(private val store: SaveStore) {
         set(v) { if (v != data.sound) put(data.copy(sound = v)) }
 
     /** Whether the sound lab is unlocked on this device. */
+    var soundEarly: Int
+        get() = data.soundEarly
+        set(v) { if (v != data.soundEarly) put(data.copy(soundEarly = v)) }
+
     var lab: Boolean
         get() = data.lab
         set(v) { if (v != data.lab) put(data.copy(lab = v)) }
