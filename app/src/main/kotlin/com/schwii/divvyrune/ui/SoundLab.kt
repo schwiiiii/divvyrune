@@ -4,6 +4,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -36,6 +38,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
@@ -174,6 +177,15 @@ internal fun ColumnScope.SoundLabSheet(game: Game) {
         }
         SheetButton("Reset") { set(Recipe.defaultFor(game.wire)) }
     }
+    Buttons {
+        SheetButton("Randomize") { game.randomizeTuning() }
+        SheetButton("Paste") {
+            val clip = (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip
+            game.pasteTuning(clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString() ?: "")
+        }
+    }
+    Label("Randomize sets everything but the master volume at random. Paste reads a tuning from Copy settings (both looks) or one look's.")
+    SavedTunings(game)
 
     Section("Listening")
     SideBySide(
@@ -196,6 +208,55 @@ internal fun ColumnScope.SoundLabSheet(game: Game) {
     }
 
     Buttons { SheetButton("Close") { game.closeSheet() } }
+}
+
+/** The saved tunings: a name to save the look's tuning under, and each saved one to load, rename or delete. */
+@Composable
+private fun ColumnScope.SavedTunings(game: Game) {
+    Section("Saved tunings")
+    var name by remember { mutableStateOf("") }
+    var renaming by remember { mutableStateOf<String?>(null) }
+    var newName by remember { mutableStateOf("") }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        NameField(name, "Name this tuning", Modifier.weight(2f)) { name = it }
+        Buttons2 { SheetButton("Save", go = name.isNotBlank()) { game.saveTuning(name); name = "" } }
+    }
+    if (game.savedTunings.isEmpty()) Label("Nothing saved yet. Saved tunings stay on this device; either look can load any.")
+    for (n in game.savedTunings.keys) {
+        if (renaming == n) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                NameField(newName, n, Modifier.weight(2f)) { newName = it }
+                Buttons2 {
+                    SheetButton("OK", go = true) { game.renameTuning(n, newName); renaming = null }
+                    SheetButton("Cancel") { renaming = null }
+                }
+            }
+        } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(2f).heightIn(min = 48.dp).background(Raise, RoundedCornerShape(8.dp)).clickable { game.loadTuning(n) }
+                .semantics { contentDescription = "Load $n" }.padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
+                Text(n, style = Body, color = Ink, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Buttons2 {
+                SheetButton("Rename") { renaming = n; newName = n }
+                SheetButton("Delete") { game.deleteTuning(n) }
+            }
+        }
+    }
+}
+
+/** Buttons sharing the rest of a row. */
+@Composable
+private fun androidx.compose.foundation.layout.RowScope.Buttons2(content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) =
+    Row(Modifier.weight(2f), horizontalArrangement = Arrangement.spacedBy(8.dp), content = content)
+
+/** A one-line text field for a name, [hint] showing while it's empty. */
+@Composable
+private fun NameField(text: String, hint: String, modifier: Modifier, change: (String) -> Unit) {
+    Box(modifier.heightIn(min = 48.dp).background(Page, RoundedCornerShape(8.dp)).border(1.dp, Line, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp),
+        contentAlignment = Alignment.CenterStart) {
+        if (text.isEmpty()) Text(hint, style = Body, color = Dim, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        BasicTextField(text, change, Modifier.fillMaxWidth(), singleLine = true, textStyle = Body.copy(fontSize = 14.sp, color = Ink), cursorBrush = SolidColor(Ink))
+    }
 }
 
 /** The lab's tabs, so each kind of setting is a tap away. */

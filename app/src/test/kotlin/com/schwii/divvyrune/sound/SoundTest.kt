@@ -133,6 +133,35 @@ class SoundTest {
         assertEquals(still.toString(), 1, still.map { Math.floorMod(it, 12) }.distinct().size)
     }
 
+    @Test fun `randomize sets every value on its knob's range, keeps the master volume, and still plays`() {
+        // every number in the tuning has a range to roll in, or is kept: a new value needs one
+        val d = Recipe.serializer().descriptor
+        for (i in 0 until d.elementsCount) {
+            val name = d.getElementName(i)
+            val k = d.getElementDescriptor(i).kind
+            if (k == kotlinx.serialization.descriptors.PrimitiveKind.FLOAT) assertTrue(name, name in Randomize.FLOATS || name in Randomize.KEEP)
+            if (k == kotlinx.serialization.descriptors.PrimitiveKind.INT) assertTrue(name, name in Randomize.INTS || name in Randomize.KEEP)
+        }
+        val base = Recipe(master = 0.37f)
+        val rolls = (1..20).map { Randomize.roll(base, Random(it)) }
+        assertEquals(20, rolls.toSet().size)
+        for ((n, r) in rolls.withIndex()) {
+            assertEquals(0.37f, r.master)
+            assertTrue(r.mode.sevenNote && r.pitchBy != Attr.PITCH)
+            assertTrue(r.tempo in 1f..8f && r.root in 36..60 && r.parts.size == Role.entries.size)
+            val run = Run(ninths, levelNamed("Ninths"), seed = n).also { it.score.recipe = r }
+            repeat(120) { run.tick(it % 3 == 0).forEach { x -> assertTrue("roll $n: ${x.freq} Hz", x.freq.isFinite() && x.freq > 0f && x.gain.isFinite()) } }
+        }
+    }
+
+    @Test fun `a tuning reads back from what copy settings writes`() {
+        val r = Recipe(master = 0.3f, turns = PitchMove.OWN, parts = Recipe.PARTS + (Role.JOIN to Recipe.PARTS.getValue(Role.JOIN).copy(inst = Inst.BELL)))
+        val o = kotlinx.serialization.json.Json.parseToJsonElement(r.changes()) as kotlinx.serialization.json.JsonObject
+        assertEquals(r, Recipe.fromChanges(o, Recipe()))
+        assertEquals(null, Recipe.fromChanges(kotlinx.serialization.json.Json.parseToJsonElement("""{"nothing":1}""") as kotlinx.serialization.json.JsonObject, Recipe()))
+        assertEquals(null, Recipe.fromChanges(kotlinx.serialization.json.Json.parseToJsonElement("""{"master":"loud"}""") as kotlinx.serialization.json.JsonObject, Recipe()))
+    }
+
     @Test fun `every sound can be turned off, the build's own included`() {
         val r = Run(ninths, levelNamed("Ninths"))
         r.score.recipe = Recipe(parts = Role.entries.associateWith { Recipe.PARTS.getValue(it).copy(on = false) })

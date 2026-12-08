@@ -337,6 +337,20 @@ class Chord(val tones: IntArray, val right: Boolean, val label: String)
         val WOOD by lazy { WIRE }
         fun defaultFor(wire: Boolean) = if (wire) WIRE else WOOD
 
+        /**
+         * A tuning read from what [changes] writes (each part whole), over [base]; null if it isn't one: not a tuning's
+         * JSON, or naming nothing a tuning has.
+         */
+        fun fromChanges(o: kotlinx.serialization.json.JsonObject, base: Recipe): Recipe? = runCatching {
+            val j = kotlinx.serialization.json.Json { encodeDefaults = true; ignoreUnknownKeys = true }
+            val names = (0 until serializer().descriptor.elementsCount).map { serializer().descriptor.getElementName(it) }.toSet()
+            require(o.isEmpty() || o.keys.any { it in names })
+            val b = j.encodeToJsonElement(serializer(), base) as kotlinx.serialization.json.JsonObject
+            val m = LinkedHashMap<String, kotlinx.serialization.json.JsonElement>(b)
+            for ((k, v) in o) m[k] = if (k == "parts") kotlinx.serialization.json.JsonObject((b[k] as kotlinx.serialization.json.JsonObject) + (v as kotlinx.serialization.json.JsonObject)) else v
+            j.decodeFromJsonElement(serializer(), kotlinx.serialization.json.JsonObject(m))
+        }.getOrNull()
+
         /** What the sound lab copies out: what differs in each look's tuning from that look's own sound. */
         fun changes(wood: Recipe, wire: Recipe): String = kotlinx.serialization.json.JsonObject(
             mapOf("wood" to wood.changesOf(WOOD), "wire" to wire.changesOf(WIRE))

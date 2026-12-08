@@ -113,8 +113,12 @@ class GameScreenshotTest {
         save("screen-settings-lab")
         compose.runOnIdle { g.showSoundLab() }
         save("screen-sound-lab")
+        // Randomize, Paste and the saved tunings
+        compose.runOnIdle { g.saveTuning("Bright bells"); g.saveTuning("Slow rain") }
+        compose.onNodeWithText("Slow rain", useUnmergedTree = true).performScrollTo()
+        save("screen-sound-lab-saved")
         // the Harmony tab's knobs; further down the Sounds tab, the machines' and piles' sounds
-        compose.onNodeWithText("Harmony", useUnmergedTree = true).performClick()
+        compose.onNodeWithText("Harmony", useUnmergedTree = true).performScrollTo().performClick()
         compose.onNodeWithText("Shortest chord", useUnmergedTree = true).performScrollTo()
         save("screen-sound-lab-knobs")
         compose.onNodeWithText("Sounds", useUnmergedTree = true).performScrollTo().performClick()

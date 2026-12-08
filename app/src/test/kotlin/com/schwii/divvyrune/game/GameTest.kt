@@ -519,6 +519,38 @@ class GameTest {
         } finally { com.schwii.divvyrune.wood.Look.wire = false }
     }
 
+    @Test fun `tunings save under a name, load into the look showing, rename, delete, and paste in`() {
+        val store = MemoryStore()
+        val g = play(store)
+        val a = com.schwii.divvyrune.sound.Recipe(master = 0.4f)
+        g.tune(a)
+        g.saveTuning("  quiet ")
+        assertEquals(setOf("quiet"), g.savedTunings.keys)
+        g.tune(com.schwii.divvyrune.sound.Recipe.WOOD)
+        g.loadTuning("quiet")
+        assertEquals(a, g.recipe)
+        g.renameTuning("quiet", "hush")
+        assertEquals(setOf("hush"), Game(Saves(store)).savedTunings.keys)
+        g.deleteTuning("hush")
+        assertTrue(g.savedTunings.isEmpty())
+
+        // one look's tuning goes to the look showing; Copy settings' text sets both looks
+        assertTrue(g.pasteTuning("""{"tempo":3.0}"""))
+        assertEquals(3f, g.recipe.tempo)
+        assertTrue(g.pasteTuning("""{"wood":{"master":0.2},"wire":{"master":0.6}}"""))
+        assertEquals(0.2f, g.recipe.master)
+        assertEquals(0.6f, Saves(store).recipe("wire")!!.master)
+        assertEquals("the pasted look takes only what it names", com.schwii.divvyrune.sound.Recipe.WOOD.tempo, g.recipe.tempo)
+        assertFalse(g.pasteTuning("not a tuning"))
+        assertFalse(g.pasteTuning("""{"wood":{"master":"loud"}}"""))
+        assertEquals(0.2f, g.recipe.master)
+
+        val before = g.recipe
+        g.randomizeTuning()
+        assertNotEquals(before, g.recipe)
+        assertEquals(before.master, g.recipe.master)
+    }
+
     @Test fun `a tuning saved before each look had its own becomes both looks', and nothing else is lost`() {
         val old = """{"level":"01","look":"wood","lab":true,"recipe":{"master":0.3,"splitter":"FAN","susChords":false,"wireSkin":true,""" +
             """"parts":{"STACK":{"inst":"KNOCK","vol":0.5,"oct":0,"decay":2.0,"from":"ROOT"}}}}"""
