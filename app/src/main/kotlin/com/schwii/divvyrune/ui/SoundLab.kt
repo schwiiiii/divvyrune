@@ -124,6 +124,7 @@ private val ATTR_NAMES = mapOf(
 private val VISUAL_NAMES = mapOf(
     Visual.PULSE to "piece pulse", Visual.RIPPLE to "ripple", Visual.GLOW to "glow", Visual.RING to "shockwave",
     Visual.SHARDS to "glass shards", Visual.SPLATTER to "paint splatter", Visual.SPARKS to "sparks",
+    Visual.PATH to "light its path",
 )
 
 private val SPEED_NAMES = listOf("same speed", "slow down", "speed up")
@@ -401,6 +402,7 @@ private fun SoundCard(game: Game, r: Recipe, role: Role) {
             Text("Shows", style = Body, color = Dim, fontSize = 12.sp)
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (v in Visual.entries) {
+                    if (v == Visual.PATH && role != Role.VANISH) continue   // only a marble leaving has come the whole way
                     val on = v in p.shows
                     Box(Modifier.heightIn(min = 32.dp).background(if (on) Out else Panel, RoundedCornerShape(16.dp))
                         .clickable { game.tune(part(p.copy(shows = if (on) p.shows - v else Visual.entries.filter { it in p.shows || it == v }))) }

@@ -122,6 +122,10 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
     class Burst(val at: Float, val role: com.schwii.divvyrune.sound.Role, val gain: Float, val marble: Int, val place: Int)
     /** Bursts heard but not yet drawn: the renderer starts each where its marble is when its time comes. */
     val bursts = ArrayList<Burst>()
+    /** A marble's path to light at [at] (on [clockMs]), in its colour as it leaves ([path]: its routes, see `route`). */
+    class Glow(val at: Float, val role: com.schwii.divvyrune.sound.Role, val gain: Float, val marble: Int, val path: LongArray)
+    /** Paths heard but not yet lit: the renderer takes each when its time comes. */
+    val glows = ArrayList<Glow>()
     /** Milliseconds of animation so far, for the flashes. */
     var clockMs = 0f; private set
 
@@ -132,8 +136,10 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
             if (f.node >= 0) piecePulses[f.node] = p
             if (f.marble >= 0) marblePulses[f.marble] = p
             if ((f.marble >= 0 || f.lone) && recipe.part(f.role).shows.any { it in BURSTS }) bursts += Burst(p.at, f.role, f.gain, f.marble, f.place)
+            if (f.path != null && com.schwii.divvyrune.sound.Visual.PATH in recipe.part(f.role).shows) glows += Glow(p.at, f.role, f.gain, f.marble, f.path)
         }
         if (bursts.size > 256) bursts.removeAll { clockMs - it.at > 1000f }
+        if (glows.size > 256) glows.removeAll { clockMs - it.at > 1000f }
         if (marblePulses.size > 64) marblePulses.values.removeAll { clockMs - it.at > 1000f }
         if (piecePulses.size > 64) piecePulses.values.removeAll { clockMs - it.at > 1000f }
     }
@@ -215,13 +221,13 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
     lateinit var cycles: CycleFinder; private set
 
     private fun restartSim() {
-        sim = Sim(graph, level, if (checking) null else speedRule(recipe))
+        sim = Sim(graph, level, if (checking) null else speedRule(recipe)).also { it.paths = !checking }
         cycles = CycleFinder(sim).also { it.observe() }
         flipperAngles.clear()
         acc = 0f
         outNode = assignOutputs(graph, level, sol)
         hist = List(level.out.size) { ArrayDeque() }
-        piecePulses.clear(); marblePulses.clear(); bursts.clear()
+        piecePulses.clear(); marblePulses.clear(); bursts.clear(); glows.clear()
         stepMs = STEP_MS
         halt(false)
     }

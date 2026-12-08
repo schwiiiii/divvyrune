@@ -43,6 +43,30 @@ class SpeedTest {
         }
     }
 
+    @Test fun `a marble keeps the way it came, from its input to its way out, at any speed`() {
+        val level = levelNamed("Ninths")
+        val g = buildGraph(decodeGrid(ninths).tiles!!, level)
+        for (rule in listOf(null, SpeedRule(-1, 1))) {
+            val s = Sim(g, level, rule).also { it.paths = true }
+            var left = 0
+            repeat(200) {
+                s.step()
+                for (c in s.crossings) if (g.nodes[c.to].kind == Kind.OUT) {
+                    val p = c.item!!.path.toList()
+                    // it starts at its input, each route goes on from the last one's cell, and it ends leaving
+                    assertEquals(Kind.SRC, g.nodes[routeNode(p.first())].kind); assertEquals(-1, routePrev(p.first()))
+                    assertEquals(route(c.from, c.to, -1), p.last())
+                    for (r in p) { val n = routeNode(r); if (routeNext(r) >= 0) assertTrue(routeNext(r) in g.nodes[n].succ); if (routePrev(r) >= 0) assertTrue(n in g.nodes[routePrev(r)].succ) }
+                    left++
+                }
+            }
+            assertTrue(left > 10)
+            val copy = s.copy()
+            assertEquals(s.n.flatMap { n -> n.items.map { it.path.toList() } }, copy.n.flatMap { n -> n.items.map { it.path.toList() } })
+            assertTrue(Sim(g, level, rule).also { repeat(50) { _ -> it.step() } }.n.all { n -> n.items.all { it.path.isEmpty() } })
+        }
+    }
+
     @Test fun `rates stay exact at any speed`() {
         for (rule in listOf(SpeedRule(-1, 0), SpeedRule(1, 0), SpeedRule(0, -1), SpeedRule(0, 1), SpeedRule(-1, 1), SpeedRule(1, -1, 4, 4))) {
             exactOverLoop(ninths, levelNamed("Ninths"), rule)

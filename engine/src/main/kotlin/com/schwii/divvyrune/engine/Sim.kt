@@ -27,7 +27,21 @@ class Item(val id: Int, var pf: Int, var mt: Int) {
     var steps = 0
     internal var since: Q = Q.ZERO
     val track = ArrayList<Seg>()
+    /** When the sim traces paths ([Sim.paths]): every route it has taken through a cell ([route]), once each, in order. */
+    val path = LinkedHashSet<Long>()
+    /** The node it came into its current cell from (-1: it started there). */
+    internal var came = -1
+    internal fun went(paths: Boolean, a: Int, b: Int, out: Boolean) {
+        if (paths) { path += route(came, a, b); if (out) path += route(a, b, -1) }
+        came = a
+    }
 }
+
+/** A marble's way through [node]: in from [prev], out to [next] (-1 for none: it started there, or left the build there). */
+fun route(prev: Int, node: Int, next: Int): Long = ((prev + 1L) shl 42) or (node.toLong() shl 21) or (next + 1L)
+fun routePrev(r: Long) = (r ushr 42).toInt() - 1
+fun routeNode(r: Long) = ((r ushr 21) and 0x1fffff).toInt()
+fun routeNext(r: Long) = (r and 0x1fffff).toInt() - 1
 
 /**
  * Part of a marble's path this tick: from time [t] (0 to 1 through the tick) it heads from [node] (having come from
@@ -108,6 +122,8 @@ class Sim(private val g: Graph, val rates: List<Frac>, val speeds: SpeedRule? = 
     val emittedBy = IntArray(maxOf(rates.size, (srcs.maxOfOrNull { n[it].id } ?: -1) + 1))
     /** The most marbles one cell has held. */
     var deepest = 0
+    /** Whether marbles keep their paths ([Item.path]), for drawing: live play, not Check. */
+    var paths = false
     private var nextId = 1
 
     /** Input [k] is due a marble this tick when its running total, rate × ticks, passes a whole number. */
@@ -136,6 +152,7 @@ class Sim(private val g: Graph, val rates: List<Frac>, val speeds: SpeedRule? = 
             it.mt = tk
             it.steps++
             val m = n[j]
+            it.went(paths, it.pf, j, m.kind == Kind.OUT)
             m.pass++
             crossings += Cross(it.id, it.pf, j, 0.5f, it)
             if (m.kind == Kind.OUT) { gh += Ghost(it.id, it.pf, j, it); m.sunk++ }
@@ -150,7 +167,7 @@ class Sim(private val g: Graph, val rates: List<Frac>, val speeds: SpeedRule? = 
             emitted++; emittedBy[k]++; m.pass++
             val id = nextId++
             if (m.kind == Kind.OUT) { m.sunk++; gh += Ghost(id, si, j, null); crossings += Cross(id, si, j, 0.5f, null) }
-            else { val it = Item(id, si, tk).also { it.src = k; it.steps = 1 }; m.items += it; hops += Hop(id, si, j); crossings += Cross(id, si, j, 0.5f, it) }
+            else { val it = Item(id, si, tk).also { it.src = k; it.steps = 1; it.went(paths, si, j, false) }; m.items += it; hops += Hop(id, si, j); crossings += Cross(id, si, j, 0.5f, it) }
         }
         ghosts = gh
         for (s in n) { if (s.items.size > s.most) s.most = s.items.size; if (s.items.size > deepest) deepest = s.items.size }
@@ -204,6 +221,7 @@ class Sim(private val g: Graph, val rates: List<Frac>, val speeds: SpeedRule? = 
             m.pass++
             it.mt = tk
             it.steps++
+            it.went(paths, a, b, m.kind == Kind.OUT)
             val tf = e.t.toDouble().toFloat()
             if (m.kind == Kind.OUT) { m.sunk++; gone += it; it.track += Seg(tf, a, b, -2, 0f, 0f); continue }
             it.prev = a; it.pf = a; it.f = Q.ZERO; it.since = e.t
@@ -258,13 +276,14 @@ class Sim(private val g: Graph, val rates: List<Frac>, val speeds: SpeedRule? = 
 
     /** A copy that goes on exactly as this one would: the same marbles (same numbers) in the same places and turns. */
     fun copy(): Sim = Sim(g, rates, speeds).also { c ->
-        c.tick = tick; c.emitted = emitted; c.deepest = deepest; c.nextId = nextId
+        c.tick = tick; c.emitted = emitted; c.deepest = deepest; c.nextId = nextId; c.paths = paths
         emittedBy.copyInto(c.emittedBy)
         val made = HashMap<Item, Item>()
         fun dup(it: Item): Item = made.getOrPut(it) {
             Item(it.id, it.pf, it.mt).also { d ->
                 d.curIn = it.curIn; d.prevIn = it.prevIn; d.at = it.at; d.speed = it.speed; d.f = it.f; d.next = it.next
                 d.prev = it.prev; d.then = it.then; d.src = it.src; d.steps = it.steps; d.since = it.since; d.track += it.track
+                d.came = it.came; d.path += it.path
             }
         }
         n.forEachIndexed { i, s -> val d = c.n[i]; d.rr = s.rr; d.pass = s.pass; d.sunk = s.sunk; d.most = s.most; s.items.mapTo(d.items, ::dup) }

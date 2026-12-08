@@ -352,6 +352,36 @@ class BoardRenderer(
             }
             trails.keys.retainAll(seen)
         } else trails.clear()
+        // a marble leaving lights the whole way it came, in its colour as it leaves, fading
+        if (sim !== glowSim) { lit.clear(); s.glows.clear(); glowSim = sim }
+        if (s.glows.isNotEmpty()) {
+            val due = s.glows.filter { it.at <= now }
+            s.glows.removeAll(due)
+            if (!reduceMotion && !s.checking && due.isNotEmpty()) {
+                val hueAt = HashMap<Int, Float>()
+                for ((ks, _, hue) in drawn) for (sp in ks) hueAt[sp.id] = hue
+                for (g in due) lit += g to flashColor(g.role, hueAt[g.marble] ?: -1f)
+            }
+        }
+        lit.removeAll { now - it.first.at > GLOW_MS }
+        for ((g, color) in lit) {
+            val t = (now - g.at) / GLOW_MS
+            glowLine.reset()
+            for (r in g.path) {
+                val i = com.schwii.divvyrune.engine.routeNode(r)
+                if (i !in nodes.indices) continue
+                val prev = com.schwii.divvyrune.engine.routePrev(r); val next = com.schwii.divvyrune.engine.routeNext(r)
+                val from = if (prev < 0 || prev !in nodes.indices) NONE else s.sideTo(i, prev)
+                val to = if (next < 0 || next !in nodes.indices) NONE else s.sideTo(i, next)
+                val t0 = if (from == NONE) 0.5f else 0f; val t1 = if (to == NONE) 0.5f else 1f
+                if (t1 <= t0) continue
+                for (q in 0..8) {
+                    val p = lay.at(i, from, to, t0 + (t1 - t0) * q / 8f)
+                    if (q == 0) glowLine.moveTo(p[0], p[1]) else glowLine.lineTo(p[0], p[1])
+                }
+            }
+            painter.glowPath(c, glowLine, s.z, color, (1f - t) * min(0.6f, 0.25f + g.gain * 2f))
+        }
         for ((ks, p, hue) in drawn) {
             val n = ks.size
             val grow = if (!rc.pileBall) 1f else when (rc.dropBy) {
@@ -397,6 +427,13 @@ class BoardRenderer(
         if (rippling) drawWarped(out, frame!!, w, h)
         editor?.let { drawOverlays(out, it) }
     }
+
+    /** Paths lit by marbles that left, with their colours, for the run [glowSim]. */
+    private val lit = ArrayList<Pair<BoardState.Glow, Int>>()
+    /** How many paths are lit now. */
+    val litPaths get() = lit.size
+    private var glowSim: com.schwii.divvyrune.engine.Sim? = null
+    private val glowLine = android.graphics.Path()
 
     /** The bursts flying, for the run [fxSim], and where each marble was drawn last frame (board cells). */
     val effects = Effects()
@@ -536,6 +573,9 @@ fun drawBuild(c: Canvas, painter: Painter, tiles: Map<Cell, Tile>, lib: MachineL
     val g = buildGraph(tiles, ins, lib)
     paintBuild(c, painter, Layout(g, l + (size - w * z) / 2 - x0 * z, t + (size - h * z) / 2 - y0 * z, z), outdated)
 }
+
+/** How long a marble's lit path takes to fade, ms. */
+private const val GLOW_MS = 1000f
 
 /** How far the board ripples at the flange's strongest, in cells. */
 private const val WARBLE = 0.04f

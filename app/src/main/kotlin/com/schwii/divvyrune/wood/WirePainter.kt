@@ -164,6 +164,15 @@ class WirePainter : Painter() {
 
     private val trailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.BUTT }
 
+    override fun glowPath(c: Canvas, p: android.graphics.Path, z: Float, color: Int, alpha: Float) {
+        trailPaint.color = color
+        trailPaint.alpha = (alpha.coerceIn(0f, 1f) * 255).toInt()
+        trailPaint.strokeWidth = 3.4f * unit * 1.4f
+        trailPaint.strokeCap = Paint.Cap.ROUND; trailPaint.strokeJoin = Paint.Join.ROUND
+        c.drawPath(p, trailPaint)
+        trailPaint.strokeCap = Paint.Cap.BUTT; trailPaint.strokeJoin = Paint.Join.MITER
+    }
+
     override fun trail(c: Canvas, x0: Float, y0: Float, x1: Float, y1: Float, z: Float, color: Int, alpha: Float, w: Float) {
         trailPaint.color = color
         trailPaint.alpha = (alpha.coerceIn(0f, 1f) * 255).toInt()
