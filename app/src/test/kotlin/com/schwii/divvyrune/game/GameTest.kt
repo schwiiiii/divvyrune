@@ -2,6 +2,7 @@ package com.schwii.divvyrune.game
 
 import com.schwii.divvyrune.board.TrayItem
 import com.schwii.divvyrune.engine.Kind
+import com.schwii.divvyrune.engine.Cell
 import com.schwii.divvyrune.engine.Frac
 import com.schwii.divvyrune.engine.LEVELS
 import com.schwii.divvyrune.engine.RANDOM_TARGETS
@@ -12,6 +13,7 @@ import com.schwii.divvyrune.engine.metricsOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -25,6 +27,12 @@ class GameTest {
     /** An even split: a belt into a splitter sending up and down. */
     private val halves = "IR LR SL5"
 
+    /** Where level 01 sits, after the lessons. */
+    private val L = com.schwii.divvyrune.engine.LESSONS.size
+
+    /** A game on level 01 (a new player starts at the first lesson). */
+    private fun play(store: MemoryStore = MemoryStore()) = Game(Saves(store)).also { it.loadLevel(it.firstLevel) }
+
     private fun check(g: Game): Sheet.Result {
         g.startCheck()
         g.board.finishCheck()
@@ -33,7 +41,7 @@ class GameTest {
 
     @Test fun `a solved Check records the best score and offers the next level`() {
         val store = MemoryStore()
-        val g = Game(Saves(store))
+        val g = play(store)
         assertNull(g.buildFromText(quarter))
         val r = check(g)
         assertTrue(r.verdict.reasons.toString(), r.verdict.solved)
@@ -43,8 +51,8 @@ class GameTest {
         assertTrue(r.next)
         assertEquals(r.best, Saves(store).best("Quarter back"))
 
-        g.loadLevel(1)
-        assertEquals(1, g.levelIndex)
+        g.loadLevel(L + 1)
+        assertEquals(L + 1, g.levelIndex)
         assertNull(g.sheet)
         assertTrue(g.board.tiles.isEmpty())
     }
@@ -58,7 +66,7 @@ class GameTest {
     }
 
     @Test fun `best keeps each metric's best, even from different builds`() {
-        val g = Game(Saves(MemoryStore()))
+        val g = play()
         val a = Best(5, 30); val b = Best(9, 12)
         val m = com.schwii.divvyrune.engine.Metrics(7, 7, 0, 0, 2, 10)
         assertEquals(Best(5, 20), a.with(m))
@@ -67,7 +75,7 @@ class GameTest {
     }
 
     @Test fun `a build with no input is judged at once without running`() {
-        val g = Game(Saves(MemoryStore()))
+        val g = play()
         g.startCheck()
         assertFalse(g.board.checking)
         val r = g.sheet as Sheet.Result
@@ -78,7 +86,7 @@ class GameTest {
     }
 
     @Test fun `a wrong split runs and says what each output gets`() {
-        val g = Game(Saves(MemoryStore()))
+        val g = play()
         g.buildFromText(halves)
         val r = check(g)
         assertFalse(r.verdict.solved)
@@ -88,16 +96,16 @@ class GameTest {
 
     @Test fun `builds and the current level survive a restart`() {
         val store = MemoryStore()
-        Game(Saves(store)).apply { loadLevel(4); buildFromText(halves) }
+        play(store).apply { loadLevel(L + 4); buildFromText(halves) }
         val g = Game(Saves(store))
-        assertEquals(4, g.levelIndex)
+        assertEquals(L + 4, g.levelIndex)
         assertEquals(halves, encodeGrid(g.board.tiles))
         assertFalse(g.editor.canUndo)
     }
 
     @Test fun `every edit is saved`() {
         val store = MemoryStore()
-        val g = Game(Saves(store))
+        val g = play(store)
         g.board.apply { ox = 0f; oy = 0f; z = 10f }
         assertTrue(g.editor.chipDrop(TrayItem(Kind.SRC), -15f, 5f))   // left of the start cell
         assertEquals("IR", Saves(store).data.levels["Quarter back"]?.build)
@@ -106,7 +114,7 @@ class GameTest {
     }
 
     @Test fun `the build is locked while a Check runs`() {
-        val g = Game(Saves(MemoryStore()))
+        val g = play()
         g.buildFromText(halves)
         g.board.apply { ox = 0f; oy = 0f; z = 10f }
         g.startCheck()
@@ -121,7 +129,7 @@ class GameTest {
     }
 
     @Test fun `build from text reports bad codes and inputs the level lacks`() {
-        val g = Game(Saves(MemoryStore()))
+        val g = play()
         assertEquals("Row 1, cell 2: \"XX\" isn't a cell code.", g.buildFromText("IR XX"))
         assertEquals("This level has 1 input; the text uses 2.", g.buildFromText(".. IB2 ..\nIR X LR\n.. TB .."))
         assertTrue(g.board.tiles.isEmpty())
@@ -134,13 +142,13 @@ class GameTest {
 
     @Test fun `a Check records the score, and a solve records the solving build`() {
         val store = MemoryStore()
-        val g = Game(Saves(store))
+        val g = play(store)
         g.buildFromText(halves); val r = check(g)
         val m = metricsOf(decodeGrid(halves).tiles!!)
-        assertEquals(Checked(m.pieces, m.area, solved = false), g.saved(0).checked)
-        assertNull(g.saved(0).solution)
+        assertEquals(Checked(m.pieces, m.area, solved = false), g.saved(L).checked)
+        assertNull(g.saved(L).solution)
         g.buildFromText(quarter); check(g)
-        assertEquals(quarter, g.saved(0).solution)
+        assertEquals(quarter, g.saved(L).solution)
         g.buildFromText(halves); g.editor.dismissNotice()
         assertEquals("the solution stays until another solve", quarter, Saves(store).level("Quarter back").solution)
         assertTrue(Saves(store).level("Quarter back").checked!!.solved)
@@ -148,7 +156,7 @@ class GameTest {
 
     @Test fun `a builder design can only be saved once its build passes Check`() {
         val store = MemoryStore()
-        val g = Game(Saves(store))
+        val g = play(store)
         g.openBuilder()
         assertTrue(g.inBuilder)
         g.updateDraft(LevelDef(listOf("1/2"), listOf("1/8", "3/8")))
@@ -160,20 +168,20 @@ class GameTest {
         assertEquals(LevelDef(listOf("1/2"), listOf("1/8", "3/8")), c.def)
         assertEquals(quarter, c.solution)
         assertEquals("Saved as C1", g.editor.notice)
-        assertEquals(LEVELS.size + 1, g.levelCount)
+        assertEquals(L + LEVELS.size + 1, g.levelCount)
         assertTrue("the builder is still open", g.inBuilder)
-        assertEquals("C1", g.label(LEVELS.size))
+        assertEquals("C1", g.label(L + LEVELS.size))
         assertNull("the builder's pass went with it", g.saved(g.builderIndex).solution)
         val again = Game(Saves(store))
-        again.loadLevel(LEVELS.size)
+        again.loadLevel(L + LEVELS.size)
         assertEquals("the new level opens on its solution, solved", decodeGrid(quarter).tiles, again.board.tiles)
-        assertEquals(quarter, again.saved(LEVELS.size).solution)
-        assertTrue(again.best(LEVELS.size)!!.pieces > 0)
+        assertEquals(quarter, again.saved(L + LEVELS.size).solution)
+        assertTrue(again.best(L + LEVELS.size)!!.pieces > 0)
         assertEquals(listOf(Frac(1, 8), Frac(3, 8)), again.level.out)
     }
 
     @Test fun `changing the design drops the pass, and designs that can't be levels say why`() {
-        val g = Game(Saves(MemoryStore()))
+        val g = play()
         g.openBuilder()
         g.updateDraft(LevelDef(listOf("1/2"), listOf("1/8", "3/8")))
         g.buildFromText(quarter); check(g)
@@ -190,19 +198,19 @@ class GameTest {
 
     @Test fun `deleting a custom level removes it and its saves`() {
         val store = MemoryStore()
-        val g = Game(Saves(store))
+        val g = play(store)
         g.openBuilder(); g.updateDraft(LevelDef(listOf("1/2"), listOf("1/8", "3/8")))
         g.buildFromText(quarter); check(g); g.saveCustom()
-        g.loadLevel(LEVELS.size); g.buildFromText("IR")
-        g.deleteCustom(LEVELS.size)
-        assertEquals(LEVELS.size, g.levelCount)
-        assertEquals(0, g.levelIndex)
+        g.loadLevel(L + LEVELS.size); g.buildFromText("IR")
+        g.deleteCustom(L + LEVELS.size)
+        assertEquals(L + LEVELS.size, g.levelCount)
+        assertEquals(L, g.levelIndex)
         assertTrue(Saves(store).custom.isEmpty())
         assertNull(Saves(store).data.levels["custom-1"])
     }
 
     @Test fun `surprise me picks a target the builder can always meet`() {
-        val g = Game(Saves(MemoryStore()))
+        val g = play()
         g.openBuilder(); g.surpriseMe()
         assertEquals(1, g.draft.out.size)
         assertEquals(listOf(Frac(1, 1)), g.draft.rates)
@@ -211,7 +219,7 @@ class GameTest {
     }
 
     @Test fun `a two-input design saves and plays with both inputs in the tray`() {
-        val g = Game(Saves(MemoryStore()))
+        val g = play()
         g.openBuilder(); g.updateDraft(LevelDef(listOf("1/2", "1/4"), listOf("3/8", "3/8")))
         assertEquals(2, g.editor.trayItems().count { it.kind == Kind.SRC })
         g.buildFromText(".. .. .. .. IB ..\n.. RB SR3 SR3 TL ..\n.. TB TR CR6 LR LR\n.. TR LR LB .. ..\nRL RL RL CL3 BL ..\n.. .. .. .. IT2 ..")
@@ -221,21 +229,21 @@ class GameTest {
     }
 
     @Test fun `the tray holds splitters, convergers, bridges and the inputs, no outputs`() {
-        val g = Game(Saves(MemoryStore()))
+        val g = play()
         assertEquals(listOf(Kind.SPLIT, Kind.MERGE, Kind.BRIDGE, Kind.MACHINE, Kind.SRC), g.editor.trayItems().map { it.kind })
     }
 
     @Test fun `a solve becomes a machine another level can place and solve with`() {
         val store = MemoryStore()
-        val g = Game(Saves(store))
+        val g = play(store)
         g.buildFromText(straight); check(g)
         val h = com.schwii.divvyrune.engine.machineOf(decodeGrid(straight).tiles!!).first
-        assertEquals(h, g.best(0)!!.piecesBuild)
+        assertEquals(h, g.best(L)!!.piecesBuild)
         assertTrue("not offered on its own level", g.machineChoices().none { it.hash == h })
         // the builder, set to the same rates, may use it
         g.openBuilder(); g.updateDraft(LevelDef(listOf("1/2"), listOf("1/8", "3/8")))
         val ch = g.machineChoices().single()
-        assertEquals(h, ch.hash); assertEquals(0, ch.level)
+        assertEquals(h, ch.hash); assertEquals(L, ch.level)
         assertEquals(listOf("fewest pieces", "smallest area"), ch.best)
         g.pickMachine(h)
         assertEquals(TrayItem(Kind.MACHINE, ref = h), g.editor.trayItems().last { it.kind == Kind.MACHINE })
@@ -247,7 +255,7 @@ class GameTest {
         // the code carries the machine, and reads back in a fresh game
         val code = com.schwii.divvyrune.engine.encodeShare(g.board.tiles, g.board.lib)
         assertTrue(code, code.endsWith("#$h = " + com.schwii.divvyrune.engine.encodeLine(decodeGrid(straight).tiles!!)))
-        val fresh = Game(Saves(MemoryStore()))
+        val fresh = play()
         fresh.openBuilder(); fresh.updateDraft(LevelDef(listOf("1/2"), listOf("1/8", "3/8")))
         assertNull(fresh.buildFromText(code))
         assertTrue(check(fresh).verdict.solved)
@@ -266,7 +274,7 @@ class GameTest {
             putBuild("Quarter back", decodeGrid(straight).tiles!!)
             recordCheck("Quarter back", com.schwii.divvyrune.engine.Metrics(9, 6, 2, 1, 4, 4), solved = true)
         }
-        val g = Game(Saves(store))
+        val g = play(store)
         g.openBuilder(); g.updateDraft(LevelDef(listOf("1/2"), listOf("1/8", "3/8")))
         assertNull(g.buildFromText(".. IB\n.. TB\n.. #$old.1"))
         assertTrue(g.outdated(old))
@@ -278,21 +286,21 @@ class GameTest {
 
     @Test fun `a saved custom level's solution is a machine, and a better solve updates it where it's used`() {
         val store = MemoryStore()
-        val g = Game(Saves(store))
+        val g = play(store)
         val first = "IR SL6 LR LR CR3\n.. ST3 LR LR LT\n.. TB .. .. .."
         g.openBuilder(); g.updateDraft(LevelDef(listOf("1/2"), listOf("1/8", "3/8")))
         g.buildFromText(first); check(g); g.saveCustom()
-        val c1 = LEVELS.size
+        val c1 = L + LEVELS.size
         val a = com.schwii.divvyrune.engine.machineOf(decodeGrid(first).tiles!!).first
         assertEquals("the builder's machine now belongs to C1", "custom-1", Saves(store).machine(a)!!.level)
         // used in another level (level 1 has the same rates)
-        g.loadLevel(0)
+        g.loadLevel(L)
         assertEquals(listOf(a), g.machineChoices().map { it.hash })
         assertNull(g.buildFromText(".. IB\n.. TB\n.. #$a.1"))
         // C1 re-solved with a better build: it's the machine now
         g.loadLevel(c1); assertNull(g.buildFromText(straight)); assertTrue(check(g).verdict.solved)
         val b = com.schwii.divvyrune.engine.machineOf(decodeGrid(straight).tiles!!).first
-        g.loadLevel(0)
+        g.loadLevel(L)
         assertEquals(listOf(b), g.machineChoices().map { it.hash })
         assertTrue(g.outdated(a))
         assertTrue(check(g).verdict.solved)
@@ -302,19 +310,59 @@ class GameTest {
         assertEquals("custom-1", Saves(store).machine(b)!!.level)
     }
 
+    @Test fun `each lesson is done by its guide's moves, and its solve is no machine`() {
+        val store = MemoryStore()
+        val g = Game(Saves(store))
+        assertEquals("a new player starts at the first lesson", "T1", g.label(g.levelIndex))
+        for ((i, lesson) in com.schwii.divvyrune.engine.LESSONS.withIndex()) {
+            g.loadLevel(i)
+            assertEquals(lesson, g.lesson)
+            val b = g.board; b.ox = 0f; b.oy = 0f; b.z = 10f
+            val e = g.editor
+            fun px(c: Cell, at: Cell) = (c.x + at.x) * 10f + 5f to (c.y + at.y) * 10f + 5f
+            for (step in lesson.steps) {
+                val at = lesson.offset(b.tiles)
+                assertEquals(lesson.level.name, step, lesson.next(b.tiles))
+                when (val m = step.move) {
+                    is com.schwii.divvyrune.engine.Move.Place -> { val (x, y) = px(m.to, at); assertTrue(e.chipDrop(TrayItem(m.kind, m.id), x, y)) }
+                    is com.schwii.divvyrune.engine.Move.Draw -> {
+                        val pts = m.path.map { px(it, at) }
+                        e.down(pts[0].first, pts[0].second)
+                        for ((a, c) in pts.zipWithNext()) for (k in 1..4) e.drag(a.first + (c.first - a.first) * k / 4, a.second + (c.second - a.second) * k / 4)
+                        e.up(pts.last().first, pts.last().second)
+                    }
+                    is com.schwii.divvyrune.engine.Move.Turn -> {
+                        val (x, y) = px(m.at, at); e.down(x, y); e.up(x, y)
+                        repeat(4) { if (lesson.next(b.tiles) == step) e.rotateSelection() }
+                        e.clearSelection()
+                    }
+                }
+                assertNotEquals("${lesson.level.name}: ${com.schwii.divvyrune.engine.encodeGrid(b.tiles)}", step, lesson.next(b.tiles))
+            }
+            assertNull(lesson.next(b.tiles))
+            val r = check(g)
+            assertTrue("${lesson.level.name}: ${r.verdict.reasons}", r.verdict.solved)
+            assertTrue("Next goes on", r.next)
+            assertTrue("no machine from a lesson", Saves(store).data.machines.values.none { it.level == lesson.level.name })
+        }
+        // the last lesson's Next is level 01
+        assertEquals(g.firstLevel, g.levelIndex + 1)
+        assertTrue(g.machineChoices().isEmpty())
+    }
+
     @Test fun `level names are unique`() {
         assertEquals(LEVELS.size, LEVELS.map { it.name }.toSet().size)
     }
 
     @Test fun `a corrupt save starts fresh`() {
         val g = Game(Saves(MemoryStore("{not json")))
-        assertEquals(0, g.levelIndex)
-        assertTrue(g.board.tiles.isEmpty())
+        assertEquals("a new player starts at the first lesson", 0, g.levelIndex)
+        assertEquals(com.schwii.divvyrune.engine.LESSONS[0].startTiles, g.board.tiles)
     }
 
     @Test fun `held runes and the sound switch are saved, held runes per level`() {
         val store = MemoryStore()
-        val g = Game(Saves(store))
+        val g = play(store)
         assertNull(g.buildFromText(quarter))
         g.board.speed = 1f
         repeat(40) { g.board.advance(200f) }
@@ -331,14 +379,14 @@ class GameTest {
         assertTrue(t.held)
         assertEquals(at, t.angle, 0.0)
         // another level holds nothing
-        again.loadLevel(1)
+        again.loadLevel(L + 1)
         repeat(10) { again.board.advance(200f) }
         assertFalse(again.score.tides.first { it.key == "echo" }.held)
     }
 
     @Test fun `seven taps on the version unlock the sound lab, and its tuning plays at once and stays`() {
         val store = MemoryStore()
-        val g = Game(Saves(store))
+        val g = play(store)
         assertFalse(g.labUnlocked)
         g.showSoundLab(); assertNull(g.sheet)
         repeat(6) { g.tapVersion() }

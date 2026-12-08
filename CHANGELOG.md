@@ -7,6 +7,12 @@ release (`1.0.0.3`); before 1.0.0 they were `0.9.N`. Plans for later releases ar
 
 First release.
 
+- Six lessons come first (T1–T6): drawing a belt, dropping a splitter, turning it, closing a side, joining with a
+  converger and crossing with a bridge. A finger shows where to drag and the piece it makes shows faint on the board.
+  New players start on T1; a lesson's build never becomes a machine.
+- A new default sound and look: a wider, echoing mix with a plucked pad and a bell on the loop, glass notes as
+  marbles leave, and marbles that speed up after splitters and slow after convergers, coloured by speed, with trails,
+  piles as drops and bursts sized by speed.
 - The game is called Divvyrune: you scrawl runes that divvy. It installs as a new app (`com.schwii.divvyrune`), so
   builds from before the rename don't carry over.
 - 17 levels, from a quarter to one thirtieth, two of them with two inputs to split apart and recombine.

@@ -138,7 +138,7 @@ class StoreAssets {
 
     private fun game(level: String, build: String?, z: Float, saves: Saves = Saves(MemoryStore())): Game {
         val g = Game(saves, density = 3f)
-        g.loadLevel(LEVELS.indexOf(levelNamed(level)))
+        g.loadLevel(g.firstLevel + LEVELS.indexOf(levelNamed(level)))
         build?.let { g.buildFromText(it); g.editor.dismissNotice() }
         g.board.z = z * 3f
         return g
@@ -182,7 +182,7 @@ class StoreAssets {
             "Quarter back" to ".. BT .. .. ..\n.. RT SB5 LB ..\nIR LR SL5 TB ..\n.. .. CB6 TL ..\n.. .. TR LR LR",
             "Sixth" to "IR LR LB BR LR\n.. RB ST7 SL5 ..\n.. TR CB7 TL ..\n.. RB TL .. ..\n.. TB .. .. ..",
             "One two four" to oneTwoFour,
-        )) Game(saves).apply { loadLevel(LEVELS.indexOf(levelNamed(name))); buildFromText(build); startCheck(); board.finishCheck() }
+        )) Game(saves).apply { loadLevel(firstLevel + LEVELS.indexOf(levelNamed(name))); buildFromText(build); startCheck(); board.finishCheck() }
         val g = game("Eighths", null, 60f, saves = saves)
         compose.setContent { GameScreen(g, animate = false) }
         compose.runOnIdle { g.showLevels() }

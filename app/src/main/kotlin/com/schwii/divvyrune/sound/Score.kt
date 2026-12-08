@@ -135,35 +135,35 @@ class Chord(val tones: IntArray, val right: Boolean, val label: String)
 @Serializable data class Recipe(
     /** The key's root (MIDI note, sounding an octave up); each level moves it round the circle of fifths. */
     val root: Int = 48,
-    val low: Int = -8,
+    val low: Int = -16,
     val high: Int = 8,
-    val reverb: Float = 0.75f,
-    val softness: Float = 0.1f,
+    val reverb: Float = 1f,
+    val softness: Float = 0.21249302f,
     /** The most notes ringing at once in the synth; past it the oldest is cut. */
-    val synthVoices: Int = 48,
+    val synthVoices: Int = 52,
     /** A chord lasts at least this many ticks: a short loop plays each chord for several passes. */
     val minChordTicks: Int = 8,
     /** While the spread tide is wide, a round of chords adds the first chord's relative. */
     val relativeChord: Boolean = true,
     /** Between the notes of a pile's strum, seconds. */
-    val strum: Float = 0.035f,
-    val humanize: Float = 0.002f,
-    val master: Float = 0.5f,
+    val strum: Float = 0.10030422f,
+    val humanize: Float = 0.0018617881f,
+    val master: Float = 1f,
     /** How far the tides swing (0: they hold still). */
     val drift: Float = 1f,
     /** How slowly the tides turn: their periods scale by 10^tide. */
-    val tide: Float = 0f,
-    val space: Float = 1f,
-    val weight: Float = 0f,
-    val lift: Float = 0.25f,
+    val tide: Float = 1f,
+    val space: Float = 0.55473155f,
+    val weight: Float = 0.683754f,
+    val lift: Float = 0.29512408f,
     /** Pitched notes below this many Hz move up an octave at a time, so a phone's speaker can play them. */
-    val floor: Float = 200f,
+    val floor: Float = 0f,
     /** A splitter sounds for every marble it passes (off: once a round, as its turn wraps). */
     val splitEvery: Boolean = true,
     /** A converger sounds for every marble entering it (off: only for marbles from its first input). */
     val joinEvery: Boolean = true,
     /** Sounds come in one at a time as a build starts (a marble leaving always sounds). */
-    val buildUp: Boolean = true,
+    val buildUp: Boolean = false,
     /** Each way out owns a chord (off: plain scales, [scale] once solved and [unfinishedScale] before). */
     val exitChords: Boolean = true,
     /** Each level moves the key round the circle of fifths. */
@@ -177,38 +177,38 @@ class Chord(val tones: IntArray, val right: Boolean, val label: String)
     /** How far FAN moves a marble, in scale degrees. */
     val splitStep: Int = 3,
     /** How far apart the inputs' pitches start (chord notes, or scale degrees for DEPTH and FAN). */
-    val inputSpacing: Int = 2,
+    val inputSpacing: Int = 1,
     /** Accents spread evenly through the loop play louder, by [accentGain] (off: every beat alike). Nothing goes quiet. */
     val accents: Boolean = false,
     /** A marble that has come a long way rings longer. */
     val pathRing: Boolean = true,
     /** Darker and quieter while the build settles; the sound opens once it finds its loop. */
-    val settle: Boolean = true,
+    val settle: Boolean = false,
     /** Sounds sit left or right by where they are on the board (off: centred). */
     val pan: Boolean = true,
     /** Sounds show on the board, each as its [Part.shows] picks (off: nothing shows). */
     val marbleFlash: Boolean = true,
     /** Ticks a second at the default speed. */
-    val tempo: Float = 3f,
+    val tempo: Float = 2.4525967f,
     /** Saturation and bit crush on the way out, 0 to 1. */
     val drive: Float = 0f,
     val crush: Float = 0f,
     /** How loud a beat on the loop's accents plays, with [accents], against every other beat. */
-    val accentGain: Float = 1.25f,
+    val accentGain: Float = 1.0039014f,
     /** How much each note's loudness varies at random, either way. */
-    val velocity: Float = 0.12f,
+    val velocity: Float = 0.21541218f,
     /** With [buildUp], a new kind of sound comes in every this many ticks (or every loop, if shorter). */
-    val buildStep: Int = 8,
+    val buildStep: Int = 16,
     /** How much louder a pile sounding as one note ([pilePitch] SUM, MOD, SIZE) gets each time its count doubles. */
     val repeatBoost: Float = 0.25f,
     /** The rune's ensemble: more voices doubling splits, joins and inputs, each fading in and out on its own tide. */
     val ensemble: Boolean = true,
     val ensembleVol: Float = 0.8f,
     /** With [settle]: how loud, and how open the filter is, while the build settles. */
-    val settleVol: Float = 0.6f,
-    val settleOpen: Float = 0.35f,
+    val settleVol: Float = 0.29593852f,
+    val settleOpen: Float = 0.1837684f,
     /** How far left and right sounds sit, with [pan]. */
-    val panWidth: Float = 0.6f,
+    val panWidth: Float = 1f,
     /** Convergers colour the chords with a 7th. */
     val sevenths: Boolean = true,
     /** A way out that isn't right yet hangs on a sus chord (off: a plain triad). */
@@ -217,64 +217,64 @@ class Chord(val tones: IntArray, val right: Boolean, val label: String)
     val wireSkin: Boolean = true,
     /** How far each tide moves its part of the sound: filter brightness, swell loudness, stereo spread, flange mix, echo feedback. */
     val filterTide: Float = 0.5f,
-    val swellTide: Float = 0.18f,
-    val spreadTide: Float = 0.45f,
-    val flangeMax: Float = 0.4f,
-    val echoTide: Float = 0.2f,
+    val swellTide: Float = 0.49957678f,
+    val spreadTide: Float = 0.49895704f,
+    val flangeMax: Float = 1f,
+    val echoTide: Float = 0.5f,
     /** How fast the flange sweeps, against its usual rate. */
-    val flangeSpeed: Float = 1f,
+    val flangeSpeed: Float = 0.9846016f,
     /** How much goes to the room before every way out is right, and after (× [space]). */
-    val roomBefore: Float = 0.6f,
-    val roomSolved: Float = 1.5f,
+    val roomBefore: Float = 0.8169023f,
+    val roomSolved: Float = 0.54932576f,
     /** How much goes to the echo before every way out is right, and after (× [space]), and how much each repeat feeds back. */
-    val echoBefore: Float = 0.05f,
-    val echoSolved: Float = 0.3f,
-    val echoFeedback: Float = 0.28f,
+    val echoBefore: Float = 0.4485094f,
+    val echoSolved: Float = 0.48630002f,
+    val echoFeedback: Float = 0.5386986f,
     /** The synth's bus: the room's size and damping, the echo repeats' darkening (Hz), the flange's feedback. */
-    val roomSize: Float = 0.84f,
-    val roomDamp: Float = 0.25f,
-    val echoTone: Float = 2400f,
-    val flangeFeedback: Float = 0.5f,
+    val roomSize: Float = 0.70713633f,
+    val roomDamp: Float = 0.32363197f,
+    val echoTone: Float = 300f,
+    val flangeFeedback: Float = 0.39125478f,
     /** The compressor's threshold and the gain after it, and the low cut under everything (Hz). */
-    val compress: Float = 0.1f,
-    val makeup: Float = 2.2f,
-    val lowCut: Float = 35f,
+    val compress: Float = 1f,
+    val makeup: Float = 0.95316035f,
+    val lowCut: Float = 10f,
     /**
      * Experiments, all off by default. Speed: leaving a splitter or converger a marble's speed is multiplied by the
      * piece's ratio, slower (× 1/ways) or faster (× ways) ([speedSplit], [speedJoin]), multiplying along its path and
      * held between 1/[slowest] and [fastest] cells a tick. Live play only: Check keeps one cell a tick.
      */
-    val speedSplit: Speed = Speed.OFF,
-    val speedJoin: Speed = Speed.OFF,
-    val slowest: Int = 8,
-    val fastest: Int = 8,
+    val speedSplit: Speed = Speed.FAST,
+    val speedJoin: Speed = Speed.SLOW,
+    val slowest: Int = 16,
+    val fastest: Int = 16,
     /**
      * A pile is drawn as one drop, as wide as the cube root of its marble count (a real drop's size), up to
      * [pileMax] marbles across; warmer with [pileTint].
      */
-    val pileBall: Boolean = false,
+    val pileBall: Boolean = true,
     val pileMax: Float = 2.5f,
     val pileTint: Boolean = false,
     /** What a drop's size follows: its pile (the cube root of its count), FIXED (every drop one marble's size), or another [Attr] between 1× and [pileMax]. */
     val dropBy: Attr = Attr.PILE,
     /** The splitter shows where its next marble goes (the wood flipper, the lit branch in wireframe). */
-    val splitterHighlight: Boolean = true,
+    val splitterHighlight: Boolean = false,
     /** Marbles leave a fading trail, [trailLong] cells long (FIXED) or from [trailShort] to [trailLong] as [trailBy] goes from least to most. */
-    val trailBy: Attr = Attr.FIXED,
-    val trailShort: Float = 0f,
-    val trailLong: Float = 0f,
+    val trailBy: Attr = Attr.SPEED,
+    val trailShort: Float = 1.0198779f,
+    val trailLong: Float = 2.00616f,
     /** Marbles coloured by [colourBy] (FIXED: glass), round the hue wheel from [hueStart] by up to [hueSpan] degrees. */
-    val colourBy: Attr = Attr.FIXED,
+    val colourBy: Attr = Attr.SPEED,
     val hueStart: Float = 200f,
     val hueSpan: Float = 300f,
     /** How a pile's marbles are pitched when they sound together. */
-    val pilePitch: PilePitch = PilePitch.EACH,
+    val pilePitch: PilePitch = PilePitch.STRUM,
     /** The colour of what a sound shows (each sound's visuals are its [Part.shows]). */
-    val flashColour: FlashColour = FlashColour.SOUND,
+    val flashColour: FlashColour = FlashColour.MARBLE,
     /** How big a burst (glow, ring, shards, splatter, sparks) is: [burstBig] (FIXED), or [burstSmall] to [burstBig] as [burstBy] goes from least to most. */
-    val burstBy: Attr = Attr.FIXED,
-    val burstSmall: Float = 0.6f,
-    val burstBig: Float = 1f,
+    val burstBy: Attr = Attr.SPEED,
+    val burstSmall: Float = 0.2f,
+    val burstBig: Float = 2f,
     val parts: Map<Role, Part> = PARTS,
 ) {
     fun part(r: Role) = parts[r] ?: PARTS.getValue(r)
@@ -296,23 +296,23 @@ class Chord(val tones: IntArray, val right: Boolean, val label: String)
 
     companion object {
         val PARTS = mapOf(
-            Role.APPEAR to Part(Inst.TICK, 0.28f, 0, 0.45f, PitchFrom.WHICH),
-            Role.SPLIT to Part(Inst.GLASS, 0.1f, 0, 1.97f, PitchFrom.MARBLE),
-            Role.JOIN to Part(Inst.PLUCK, 0.31f, 1, 0.6f, PitchFrom.BOARD),
-            Role.VANISH to Part(Inst.KALIMBA, 0.19f, 0, 1.6f, PitchFrom.MARBLE, shows = listOf(Visual.PULSE, Visual.RIPPLE, Visual.SHARDS)),
-            Role.STACK to Part(Inst.BELL, 0.3f, 0, 1.69f, PitchFrom.MARBLE),
-            Role.FLIP to Part(Inst.TICK, 0.66f, 1, 0.05f, PitchFrom.BOARD, on = false),
+            Role.APPEAR to Part(Inst.HAT, 0.21399768f, 0, 1.1946539f, PitchFrom.WHICH, on = false),
+            Role.SPLIT to Part(Inst.COWBELL, 0.13209479f, -1, 3.2099829f, PitchFrom.MARBLE, on = false, shows = emptyList()),
+            Role.JOIN to Part(Inst.BLOCK, 0.2021679f, -1, 0.96886915f, PitchFrom.MARBLE, on = false),
+            Role.VANISH to Part(Inst.GLASS, 0.22472562f, 0, 1.9173756f, PitchFrom.MARBLE, shows = listOf(Visual.RING, Visual.SPLATTER)),
+            Role.STACK to Part(Inst.KNOCK, 0.49688858f, 0, 1.9941137f, PitchFrom.ROOT, on = false),
+            Role.FLIP to Part(Inst.HAT, 0.13465081f, 0, 2.0134444f, PitchFrom.BOARD, on = false),
             // the build's own sounds: ring is the longest they hold (the pad and the beat hold a bar, up to it)
-            Role.PAD to Part(Inst.FELT, 0.09f, -1, 3.5f, PitchFrom.ROOT),
+            Role.PAD to Part(Inst.PLUCK, 0.120719396f, -1, 1.467279f, PitchFrom.ROOT),
             Role.BLOOM to Part(Inst.BELL, 0.12f, 1, 2.4f, PitchFrom.ROOT),
-            Role.BEAT to Part(Inst.FELT, 0.22f, -1, 2.5f, PitchFrom.ROOT, on = false),
-            Role.GROW to Part(Inst.BLOCK, 0.3f, 0, 0.12f, PitchFrom.MARBLE, on = false),
-            Role.SCATTER to Part(Inst.SHAKER, 0.3f, 0, 0.3f, PitchFrom.MARBLE, on = false),
-            Role.CARRY to Part(Inst.HAT, 0.15f, 0, 0.1f, PitchFrom.BOARD, on = false),
+            Role.BEAT to Part(Inst.BELL, 0.16487831f, 0, 1.380146f, PitchFrom.ROOT),
+            Role.GROW to Part(Inst.SHAKER, 0.3f, 0, 1.26228f, PitchFrom.MARBLE, on = false),
+            Role.SCATTER to Part(Inst.SHAKER, 0.3f, 1, 1.316879f, PitchFrom.MARBLE, on = false),
+            Role.CARRY to Part(Inst.HAT, 0.15f, -1, 0.1f, PitchFrom.BOARD, on = false),
             Role.RIGHT to Part(Inst.COWBELL, 0.25f, 0, 0.4f, PitchFrom.ROOT, on = false),
-            Role.FOUND to Part(Inst.DRUM, 0.4f, -1, 0.8f, PitchFrom.ROOT, on = false),
-            Role.SPLIT_IN to Part(Inst.GLASS, 0.1f, -1, 1f, PitchFrom.MARBLE, on = false),
-            Role.JOIN_OUT to Part(Inst.PLUCK, 0.25f, 0, 0.6f, PitchFrom.MARBLE, on = false),
+            Role.FOUND to Part(Inst.GLASS, 0.21477365f, 2, 4f, PitchFrom.ROOT, on = false),
+            Role.SPLIT_IN to Part(Inst.HAT, 0.1163119f, 0, 0.20230012f, PitchFrom.ROOT, on = false),
+            Role.JOIN_OUT to Part(Inst.COWBELL, 0.14797667f, -1, 0.2697671f, PitchFrom.MARBLE, on = false, shows = emptyList()),
             Role.BRIDGE_IN to Part(Inst.BLOCK, 0.2f, 0, 0.15f, PitchFrom.BOARD, on = false),
             Role.BRIDGE_OUT to Part(Inst.BLOCK, 0.2f, 1, 0.15f, PitchFrom.BOARD, on = false),
             Role.MACHINE_IN to Part(Inst.FELT, 0.25f, 0, 0.8f, PitchFrom.MARBLE, on = false),

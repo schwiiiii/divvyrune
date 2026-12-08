@@ -12,6 +12,8 @@ import com.schwii.divvyrune.engine.Kind
 import com.schwii.divvyrune.engine.findCycle
 import com.schwii.divvyrune.engine.toFrac
 import com.schwii.divvyrune.engine.LEVELS
+import com.schwii.divvyrune.engine.LESSONS
+import com.schwii.divvyrune.engine.Lesson
 import com.schwii.divvyrune.engine.Level
 import com.schwii.divvyrune.engine.randomTarget
 import com.schwii.divvyrune.engine.Metrics
@@ -68,33 +70,51 @@ class Game(
     var draft by mutableStateOf(saves.draft); private set
     private val builderLevel get() = draft.toLevel(BUILDER)
 
-    /** Numbered and custom levels; the builder comes after them, at [builderIndex]. */
-    val levelCount get() = LEVELS.size + customs.size
+    /**
+     * The lessons first (T1…), then the numbered levels from [firstLevel] (01–17), then custom levels; the builder
+     * comes after them all, at [builderIndex].
+     */
+    val firstLevel get() = LESSONS.size
+    private val firstCustom get() = LESSONS.size + LEVELS.size
+    val levelCount get() = firstCustom + customs.size
     val builderIndex get() = levelCount
     fun levelAt(i: Int): Level = when {
-        i < LEVELS.size -> LEVELS[i]
-        i < levelCount -> customs[i - LEVELS.size].def.toLevel(customs[i - LEVELS.size].name)
+        i < firstLevel -> LESSONS[i].level
+        i < firstCustom -> LEVELS[i - firstLevel]
+        i < levelCount -> customs[i - firstCustom].def.toLevel(customs[i - firstCustom].name)
         else -> builderLevel
     }
-    fun isCustom(i: Int) = i >= LEVELS.size && i < levelCount
+    fun isLesson(i: Int) = i < firstLevel
+    fun isCustom(i: Int) = i >= firstCustom && i < levelCount
     val inBuilder get() = levelIndex == builderIndex
+    /** The lesson open, if it's one. */
+    val lesson: Lesson? get() = LESSONS.getOrNull(levelIndex)
 
-    /** A level's label: 01–17, C1, C2… for custom levels. */
+    /** The index of the level named [name], or -1. */
+    fun indexOf(name: String) = (0 until levelCount).firstOrNull { levelAt(it).name == name } ?: -1
+
+    /** A level's label: T1, T2… for lessons, 01–17, C1, C2… for custom levels. */
     fun label(i: Int) = when {
-        i < LEVELS.size -> String.format(java.util.Locale.ROOT, "%02d", i + 1)
-        i < levelCount -> "C${i - LEVELS.size + 1}"
+        i < firstLevel -> "T${i + 1}"
+        i < firstCustom -> String.format(java.util.Locale.ROOT, "%02d", i - firstLevel + 1)
+        i < levelCount -> "C${i - firstCustom + 1}"
         else -> "New level"
     }
 
+    // a new player starts at the first lesson
     var levelIndex by mutableIntStateOf(
         when (saves.cur) {
-            BUILDER -> LEVELS.size + saves.custom.size
-            else -> (LEVELS.map { it.name } + saves.custom.map { it.name }).indexOf(saves.cur).coerceAtLeast(0)
+            BUILDER -> LESSONS.size + LEVELS.size + saves.custom.size
+            else -> (LESSONS.map { it.level.name } + LEVELS.map { it.name } + saves.custom.map { it.name }).indexOf(saves.cur).coerceAtLeast(0)
         },
     ); private set
     val level: Level get() = levelAt(levelIndex)
 
-    val board = BoardState(level, saves.build(level.name), density, saves.lib).also { b ->
+    /** Level [i]'s build: what was saved, or a lesson's starting build. Lessons keep their inputs where they are. */
+    private fun buildOf(i: Int) = LESSONS.getOrNull(i)?.let { l -> saves.build(l.level.name, settle = false).ifEmpty { l.startTiles } }
+        ?: saves.build(levelAt(i).name)
+
+    val board = BoardState(level, buildOf(levelIndex), density, saves.lib).also { b ->
         b.outdated = { outdated(it) }
         b.levelLabel = { h -> saves.machine(h)?.level?.let { name -> (0 until levelCount).firstOrNull { levelAt(it).name == name } }?.let { label(it) } }
         b.levelOf = { h -> saves.machine(h)?.level?.let { name -> (0 until levelCount).firstOrNull { levelAt(it).name == name } }?.let { levelAt(it) } }
@@ -194,7 +214,7 @@ class Game(
         while (board.soundSim.tick < board.sim.tick + ahead) {
             board.stepSound()
             val k = board.soundSim.tick
-            val notes = score.tick(board.soundSim, board.graph, board.level, board.soundCycles.cycle, levelIndex + 1, LEVELS.size,
+            val notes = score.tick(board.soundSim, board.graph, board.level, board.soundCycles.cycle, maxOf(1, levelIndex - firstLevel + 1), LEVELS.size,
                 { pretend ?: (board.exitTag(it).second != com.schwii.divvyrune.wood.ExitTone.BAD) }, Look.wire,
                 tickS, ahead = (k - board.sim.tick) * tickS - board.lateSeconds)
             if (heard) board.flashAt(k, score.flashes)   // only what's heard flashes
@@ -226,7 +246,7 @@ class Game(
         sheet = null
         editor.reset()
         score.setHolds(saves.runes(levelAt(i).name))
-        board.setBuild(levelAt(i), saves.build(levelAt(i).name))
+        board.setBuild(levelAt(i), buildOf(i))
         board.refit()
     }
 
@@ -266,15 +286,15 @@ class Game(
         return c
     }
 
-    /** Deletes custom level [i]; if it was open, level 1 opens. */
+    /** Deletes custom level [i]; if it was open, level 01 opens. */
     fun deleteCustom(i: Int) {
         if (!isCustom(i)) return
         val wasOpen = i == levelIndex
         val builder = inBuilder
-        saves.deleteCustom(customs[i - LEVELS.size].id)
+        saves.deleteCustom(customs[i - firstCustom].id)
         customs = saves.custom
         when {
-            wasOpen -> loadLevel(0)
+            wasOpen -> loadLevel(firstLevel)
             builder -> levelIndex = builderIndex
             levelIndex > i -> levelIndex--
         }
@@ -297,9 +317,9 @@ class Game(
 
     private fun showResult(v: Verdict) {
         val m = metricsOf(board.tiles, board.lib)
-        val best = saves.recordCheck(level.name, m, v.solved)
+        val best = saves.recordCheck(level.name, m, v.solved, machine = !level.lesson)
         if (v.solved) board.lib = saves.lib
-        sheet = Sheet.Result(v, m, best, next = v.solved && levelIndex < LEVELS.lastIndex, save = v.solved && inBuilder && draft.problem() == null)
+        sheet = Sheet.Result(v, m, best, next = v.solved && levelIndex < firstCustom - 1, save = v.solved && inBuilder && draft.problem() == null)
     }
 
     // ---------- sheets ----------
@@ -344,7 +364,8 @@ class Game(
      */
     fun machineChoices(): List<MachineChoice> {
         val lib = board.lib
-        return (0 until levelCount).filter { it != levelIndex }.flatMap { i ->
+        if (level.lesson) return emptyList()   // lessons are built piece by piece
+        return (firstLevel until levelCount).filter { it != levelIndex }.flatMap { i ->
             val b = saves.best(levelAt(i).name) ?: return@flatMap emptyList()
             b.machines.mapNotNull { (h, what) ->
                 val t = lib.tiles(h) ?: return@mapNotNull null
