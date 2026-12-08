@@ -57,7 +57,7 @@ class StoreAssets {
      * Brett's logo build, drawn in the wireframe look: the input joins a loop, crosses the bridge and splits; one
      * branch winds back over the bridge into the join, the rest leave left, down and right.
      */
-    private val logo = "..,IB,../..,CB7,BL/BR,X,SL5/SR6,ST7,TR"
+    private val logo = "..,IB,../..,CB7,BL/BR,X,SL5/SR6,ST6,TR"
 
     /** The logo build on the board as the game draws it, [cell] pixels a cell, its bridge at the centre of [w] × [h], marbles rolling. */
     private fun board(w: Int, h: Int, cell: Float, dx: Float = 0f): Bitmap {
