@@ -12,6 +12,7 @@ First release.
   green where they're right. A right lock is the solve: the music resolves, the best is kept and the button becomes
   Stats. Rates in, shares out: inputs keep their rates; outputs and targets are shares of the marbles leaving.
 - The level builder saves with its own Save button, once the build locks right.
+- A way out's count goes up the moment its marbles cross out, as you hear and see them leave.
 - The wood look now sounds like the wireframe (glassy, brighter, roomier), and in the sound lab each look has its own
   sound, tuned on its own; Copy settings sends both.
 - Sound lab: belt corners can move a marble's pitch, splitters can move it by their own step or set it outright, and a
