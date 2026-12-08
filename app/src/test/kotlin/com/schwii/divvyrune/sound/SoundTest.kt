@@ -31,9 +31,9 @@ class SoundTest {
         val cycles = CycleFinder(sim).also { it.observe() }
         val score = Score(Random(seed))
         val number = com.schwii.divvyrune.engine.LEVELS.indexOf(level) + 1
-        fun tick(right: Boolean, ahead: Float = 0f): List<Note> {
+        fun tick(right: Boolean, ahead: Float = 0f, locked: Boolean = right): List<Note> {
             sim.step(); cycles.observe()
-            return score.tick(sim, graph, level, cycles.cycle, number, 17, { right }, wire = false, tickSeconds = 1 / 3f, ahead = ahead)
+            return score.tick(sim, graph, level, cycles.cycle, number, 17, { right }, locked = locked, tickSeconds = 1 / 3f, ahead = ahead)
         }
     }
 
@@ -93,6 +93,44 @@ class SoundTest {
         assertEquals(4, bloom.size)
         assertTrue(r.score.chord!!.right && !r.score.chord!!.label.endsWith("sus"))
         assertTrue("the room opens", r.score.mix.reverb > 0.5f && r.score.mix.echo > 0.5f)
+    }
+
+    @Test fun `each board state has its chord colour`() {
+        val r = Run(ninths, levelNamed("Ninths"))
+        r.score.recipe = Recipe(chordSettle = ChordColour.SUS2, chordCount = ChordColour.FIFTH, chordRight = ChordColour.ADD9, chordWrong = ChordColour.SIXTH)
+        r.tick(false)
+        assertEquals(Mood.SETTLE, r.score.mood)
+        assertTrue(r.score.chord!!.label, r.score.chord!!.label.endsWith("sus2"))
+        while (r.cycles.cycle == null) r.tick(false)
+        repeat(r.cycles.cycle!!.length) { r.tick(false) }
+        assertEquals(Mood.COUNT, r.score.mood)
+        assertTrue(r.score.chord!!.label, r.score.chord!!.label.endsWith("5") && r.score.chord!!.tones.size == 2)
+        repeat(r.cycles.cycle!!.length) { r.tick(false, locked = true) }
+        assertEquals(Mood.WRONG, r.score.mood)
+        assertTrue(r.score.chord!!.label, r.score.chord!!.label.endsWith("6"))
+        repeat(r.cycles.cycle!!.length) { r.tick(true) }
+        assertEquals(Mood.RIGHT, r.score.mood)
+        assertTrue(r.score.chord!!.label, r.score.chord!!.label.endsWith("add9"))
+    }
+
+    /** The marbles' way-out notes over [ticks] ticks of Ninths under [recipe]. */
+    private fun exitNotes(recipe: Recipe, ticks: Int = 90): List<Int> {
+        val r = Run(ninths, levelNamed("Ninths"))
+        r.score.recipe = recipe.copy(humanize = 0f, velocity = 0f)
+        return (1..ticks).flatMap { r.tick(false).filter { n -> n.inst == recipe.part(Role.VANISH).inst }.map { n -> (12 * log2(n.freq)).roundToInt() } }
+    }
+
+    @Test fun `corners, splitters and a marble's own values move its pitch`() {
+        val plain = exitNotes(Recipe())
+        assertTrue(plain.isNotEmpty())
+        assertEquals("the default sound is unchanged by moves that are off", plain, exitNotes(Recipe(turns = PitchMove.OFF, pitchBy = Attr.FIXED)))
+        for (r in listOf(Recipe(turns = PitchMove.STEP), Recipe(turns = PitchMove.OWN), Recipe(turns = PitchMove.SET), Recipe(splitter = PitchMove.OWN),
+            Recipe(splitter = PitchMove.SET), Recipe(splitter = PitchMove.OFF), Recipe(pitchBy = Attr.PATH, pitchSpan = 5), Recipe(pitchBy = Attr.OWN))) {
+            assertNotEquals(r.changes(), plain, exitNotes(r))
+        }
+        // with nothing moving pitch, every marble from the one input leaves on the same chord's note
+        val still = exitNotes(Recipe(splitter = PitchMove.OFF, exitChords = false, chordNotes = false))
+        assertEquals(still.toString(), 1, still.map { Math.floorMod(it, 12) }.distinct().size)
     }
 
     @Test fun `every sound can be turned off, the build's own included`() {
@@ -235,12 +273,12 @@ class SoundTest {
             repeat(300) { notes += run.tick(true).onEach { n -> assertTrue("$name: ${n.freq} Hz", n.freq.isFinite() && n.freq > 20f && n.gain.isFinite()) }.size }
             assertTrue("$name plays", notes > 100)
         }
-        assertEquals(setOf(SplitMode.CHORD, SplitMode.HYBRID), Presets.ALL.map { it.second.splitter }.toSet())
+        assertEquals(setOf(PitchMove.STEP, PitchMove.DEPTH), Presets.ALL.map { it.second.splitter }.toSet())
     }
 
     @Test fun `without exit chords every pitched note is on the chosen scale, by every splitter mode`() {
-        for (mode in SplitMode.entries) for (scale in listOf(Scale.HIRAJOSHI, Scale.MINOR_PENTATONIC, Scale.DORIAN)) {
-            val recipe = Recipe(exitChords = false, keyWalk = false, scale = scale, unfinishedScale = scale, splitter = mode, floor = 0f)
+        for (mode in PitchMove.entries) for (cn in listOf(true, false)) for (scale in listOf(Scale.HIRAJOSHI, Scale.MINOR_PENTATONIC, Scale.DORIAN)) {
+            val recipe = Recipe(exitChords = false, keyWalk = false, scale = scale, unfinishedScale = scale, splitter = mode, chordNotes = cn, turns = PitchMove.STEP, floor = 0f)
             val run = Run(ninths, levelNamed("Ninths")).also { it.score.recipe = recipe }
             repeat(300) { t ->
                 val notes = run.tick(t % 2 == 0)
@@ -298,7 +336,7 @@ class SoundTest {
             var crossed = 0; var heard = 0
             repeat(300) {
                 sim.step(); cycles.observe()
-                val notes = run.score.tick(sim, run.graph, run.level, cycles.cycle, 1, 17, { true }, wire = false, tickSeconds = 1 / 3f)
+                val notes = run.score.tick(sim, run.graph, run.level, cycles.cycle, 1, 17, { true }, locked = true, tickSeconds = 1 / 3f)
                 notes.forEach { assertTrue(it.gain > 0f) }
                 val out = sim.crossings.filter { sim.n[it.from].kind == com.schwii.divvyrune.engine.Kind.SPLIT }
                 crossed += out.size

@@ -89,11 +89,14 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
      * before play and its first pass counted. A build that doesn't repeat within
      * [com.schwii.divvyrune.sound.Recipe.lockWait] seconds (at ×1) locks on the exact solve instead.
      */
-    class Lock(val tick: Int, val ratios: Map<Int, Q>, val verdict: Verdict)
+    class Lock(val tick: Int, val ratios: Map<Int, Q>, val verdict: Verdict, val seenAt: Float = 0f)
     var lock by mutableStateOf<Lock?>(null); private set
     /** Each node's marbles out when the count began, and the tick it began; null before. */
     private var base: IntArray? = null
     private var baseTick = -1
+    /** Marbles that crossed out by each way out before this tick, and when the count began (crossings, as heard and seen). */
+    private var outBefore = IntArray(0)
+    private var outBase = IntArray(0)
     /** The loop found before play (with countAhead), or null. */
     private var aheadCycle: Cycle? = null
     /** Called when the shares lock, with the verdict. */
@@ -211,20 +214,7 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
      */
     fun attr(a: com.schwii.divvyrune.sound.Attr, it: com.schwii.divvyrune.engine.Item?, pile: Int = 1): Float {
         if (it == null) return if (a == com.schwii.divvyrune.sound.Attr.FIXED) 1f else 0f
-        val r = recipe
-        val t = when (a) {
-            com.schwii.divvyrune.sound.Attr.FIXED -> 1.0
-            com.schwii.divvyrune.sound.Attr.SPEED -> {
-                val lo = -kotlin.math.ln(r.slowest.toDouble()); val hi = kotlin.math.ln(r.fastest.toDouble())
-                (kotlin.math.ln(it.speed.toDouble()) - lo) / (hi - lo)
-            }
-            com.schwii.divvyrune.sound.Attr.PILE -> kotlin.math.log2(pile.toDouble()) / 4
-            com.schwii.divvyrune.sound.Attr.PITCH -> pitchOf(it.id)?.let { d -> (d - r.low).toDouble() / (r.high - r.low).coerceAtLeast(1) } ?: 0.5
-            com.schwii.divvyrune.sound.Attr.PATH -> it.steps / 40.0
-            com.schwii.divvyrune.sound.Attr.INPUT -> if (level.inputs.size <= 1) 0.0 else it.src.toDouble() / (level.inputs.size - 1)
-            com.schwii.divvyrune.sound.Attr.OWN -> (it.id * 0.6180339887).let { x -> x - kotlin.math.floor(x) }
-        }
-        return t.toFloat().coerceIn(0f, 1f)
+        return com.schwii.divvyrune.sound.attrValue(a, it, pile, recipe, level.inputs.size, if (a == com.schwii.divvyrune.sound.Attr.PITCH) pitchOf(it.id) else null)
     }
 
     init { rebuild() }
@@ -251,6 +241,7 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
         piecePulses.clear(); marblePulses.clear(); bursts.clear(); glows.clear()
         stepMs = STEP_MS
         lock = null; base = null; baseTick = -1
+        outBefore = IntArray(graph.nodes.size); outBase = IntArray(graph.nodes.size)
         aheadCycle = if (recipe.countAhead && countable) {
             val s = sim.copy(); val f = CycleFinder(s, waitTicks).also { it.observe() }
             while (f.cycle == null && s.tick < waitTicks) { s.step(); f.observe() }
@@ -284,14 +275,19 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
         val c = loopFor(cycles)
         if (c != null) {
             val (from, _) = planOf(c)
-            if (base == null && sim.tick >= from) { base = IntArray(sim.n.size) { sim.n[it].sunk }; baseTick = sim.tick }
+            if (base == null && sim.tick >= from) {
+                base = IntArray(sim.n.size) { sim.n[it].sunk }; baseTick = sim.tick
+                outBase = outBefore.copyOf().also { o -> for (x in sim.crossings) if (sim.n[x.to].kind == Kind.OUT) o[x.to]++ }
+            }
             if (base != null && sim.tick >= baseTick + c.length) lockNow(IntArray(sim.n.size) { sim.n[it].sunk - base!![it] })
         } else if (sim.tick >= waitTicks) lockNow(null)
     }
 
     private fun lockNow(left: IntArray?) {
         val v = judgeCount(graph, level, sol, left)
-        lock = Lock(sim.tick, exitRatios(graph, level, sol, left), v)
+        // the board shows the lock as the last marble it counts crosses out (partway through this tick)
+        val last = sim.crossings.filter { sim.n[it.to].kind == Kind.OUT }.maxOfOrNull { it.at } ?: 0f
+        lock = Lock(sim.tick, exitRatios(graph, level, sol, left), v, last)
         onLock?.invoke(v)
     }
 
@@ -300,6 +296,13 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
         val end = sim.tick + maxTicks
         while (lock == null && countable && sim.tick < end) { step(); if (sim.tick % 8 == 0) sampleHist(); liveTick() }
         frame++
+    }
+
+    /** Whether the shares have locked by tick [tick] of the sound's run (as far as can be told then). */
+    fun lockedAt(tick: Int): Boolean {
+        if (!countable) return false
+        val due = lockTickBy(if (::soundCycles.isInitialized) soundCycles else cycles, tick) ?: return false
+        return tick >= due
     }
 
     /**
@@ -397,6 +400,7 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
 
     /** One tick, then note the side each marble entered its cell from, so it can follow the right curve. */
     fun step() {
+        for (x in sim.crossings) if (sim.n[x.to].kind == Kind.OUT) outBefore[x.to]++
         sim.step()
         cycles.observe()
         countStep()
@@ -452,10 +456,18 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
      */
     fun exitTag(i: Int): Pair<String, ExitTone>? {
         if (!countable) return "?" to ExitTone.BAD
-        lock?.let { l -> val r = l.ratios[i] ?: Q.ZERO; return r.toString() to toneOf(i, r) }
-        val b = base ?: return null
-        return "${sim.n[i].sunk - b[i]}/${graph.exits.sumOf { sim.n[it].sunk - b[it] }}" to ExitTone.COUNT
+        lock?.takeIf { sim.tick > it.tick || alpha >= it.seenAt }?.let { l -> val r = l.ratios[i] ?: Q.ZERO; return r.toString() to toneOf(i, r) }
+        if (base == null) return null
+        if (sim.tick <= baseTick) return "0/0" to ExitTone.COUNT
+        return "${shownOut(i) - outBase[i]}/${graph.exits.sumOf { shownOut(it) - outBase[it] }}" to ExitTone.COUNT
     }
+
+    /**
+     * How many marbles have left by way out [i] as the board shows it: those leaving this tick count once they cross
+     * the edge (at [alpha] = their crossing's moment, as their sounds and flashes come), so a count goes up by more
+     * than one only when that many leave at once.
+     */
+    private fun shownOut(i: Int): Int = outBefore[i] + sim.crossings.count { it.to == i && it.at <= alpha }
 
     /** Whether share [r] at way out [i] is right: its output's target share, or exactly the rest's on the one way out left. */
     private fun toneOf(i: Int, r: Q): ExitTone {

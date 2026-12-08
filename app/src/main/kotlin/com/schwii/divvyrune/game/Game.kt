@@ -140,8 +140,16 @@ class Game(
 
     // ---------- the sound lab ----------
 
-    /** The sound's tuning on this device: the game's own unless the sound lab changed it. */
-    var recipe by mutableStateOf(saves.recipe ?: Recipe()); private set
+    /** The sound's tuning on this device for the look showing: the look's own unless the sound lab changed it. */
+    var recipe by mutableStateOf(tuningOf(Look.wire)); private set
+
+    private fun lookName(wire: Boolean) = if (wire) "wire" else "wood"
+
+    /** Look [wire]'s tuning on this device. */
+    private fun tuningOf(wire: Boolean) = saves.recipe(lookName(wire)) ?: Recipe.defaultFor(wire)
+
+    /** What the sound lab copies out: both looks' tunings, each as it differs from that look's own. */
+    fun tuningChanges(): String = Recipe.changes(tuningOf(false), tuningOf(true))
 
     /** Whether the sound lab shows in Settings. */
     var labUnlocked by mutableStateOf(saves.lab); private set
@@ -161,7 +169,7 @@ class Game(
     }
 
     /** Saves the tuning on this device. */
-    fun keepTuning() { saves.recipe = recipe.takeIf { it != Recipe() } }
+    fun keepTuning() { saves.putRecipe(lookName(Look.wire), recipe.takeIf { it != Recipe.defaultFor(Look.wire) }) }
 
     private fun applyRecipe() {
         score.recipe = recipe
@@ -190,7 +198,7 @@ class Game(
     /** Plays [role]'s sound on its own, three notes up the chord. */
     fun hear(role: com.schwii.divvyrune.sound.Role) {
         val synth = out?.synth ?: return
-        if (resumed && soundOn) synth.play(score.preview(role, Look.wire), score.mix)
+        if (resumed && soundOn) synth.play(score.preview(role), score.mix)
     }
 
     init { applyRecipe(); out?.synth?.extraDelay = soundEarly / 1000f }
@@ -213,7 +221,7 @@ class Game(
             board.stepSound()
             val k = board.soundSim.tick
             val notes = score.tick(board.soundSim, board.graph, board.level, board.soundCycles.cycle, maxOf(1, levelIndex - firstLevel + 1), LEVELS.size,
-                { pretend ?: board.rightAt(it, k) }, Look.wire,
+                { pretend ?: board.rightAt(it, k) }, pretend != null || board.lockedAt(k),
                 tickS, ahead = (k - board.sim.tick) * tickS - board.lateSeconds)
             if (heard) board.flashAt(k, score.flashes)   // only what's heard flashes
             if (synth != null) { if (heard) synth.play(notes, score.mix) else synth.steer(score.mix) }
@@ -341,7 +349,7 @@ class Game(
     /** Wireframe (white lines on dark) or wood; saved. */
     var wire: Boolean
         get() = Look.wire
-        set(v) { Look.wire = v; saves.look = if (v) "wire" else "wood"; board.rebuild() }
+        set(v) { Look.wire = v; saves.look = lookName(v); recipe = tuningOf(v); applyRecipe(); board.rebuild() }
     fun closeSheet() { sheet = null }
 
     /** Builds from a text code in place of this level's build; returns an error message, or null when built. */

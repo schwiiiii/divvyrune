@@ -65,7 +65,8 @@ import com.schwii.divvyrune.sound.Recipe
 import com.schwii.divvyrune.sound.Role
 import com.schwii.divvyrune.sound.Scale
 import com.schwii.divvyrune.sound.Speed
-import com.schwii.divvyrune.sound.SplitMode
+import com.schwii.divvyrune.sound.ChordColour
+import com.schwii.divvyrune.sound.PitchMove
 import com.schwii.divvyrune.sound.Visual
 import java.util.Locale
 import kotlin.math.PI
@@ -100,11 +101,25 @@ private val ROLE_NAMES = mapOf(
 )
 
 private val SPLIT_NOTES = mapOf(
-    SplitMode.CHORD to "Through the chord's notes: a 2-way keeps or goes up two, a 3-way goes down, keeps or up.",
-    SplitMode.HYBRID to "Chord notes, by steps that grow with how many splitters deep it is.",
-    SplitMode.DEPTH to "Scale steps that grow with how many splitters deep it is.",
-    SplitMode.FAN to "Scale steps up and down by the split step.",
+    PitchMove.OFF to "Splitters leave the pitch alone.",
+    PitchMove.STEP to "A 2-way keeps or goes up two steps, a 3-way goes down a step, keeps or goes up one.",
+    PitchMove.FAN to "Up a step or down a step; a 3-way's middle keeps.",
+    PitchMove.DEPTH to "Keep or up (a 3-way: down, keep, up), by a step that grows with how many splitters deep it is.",
+    PitchMove.OWN to "Keep or up (a 3-way: down, keep, up), each splitter by its own step (its number in the build), so two seldom undo each other.",
+    PitchMove.SET to "The pitch becomes the splitter's own note (its number in the build × the step), plus the branch.",
 )
+
+/** What a belt corner can do to pitch (FAN is a splitter's). */
+private val TURN_MOVES = PitchMove.entries.filter { it != PitchMove.FAN }
+private val TURN_NOTES = mapOf(
+    PitchMove.OFF to "Corners leave the pitch alone.",
+    PitchMove.STEP to "A left turn goes up a step, a right turn down.",
+    PitchMove.DEPTH to "Left up, right down, by a step that grows with how many splitters deep the corner is.",
+    PitchMove.OWN to "Left up, right down, each corner by its own step (its number in the build).",
+    PitchMove.SET to "The pitch becomes the corner's own note (its number in the build × the step).",
+)
+
+private val COLOUR_NAMES = listOf("plain (7th with convergers)", "sus2", "sus4", "7th", "add9", "6th", "bare fifth")
 
 private val PILE_NOTES = mapOf(
     PilePitch.EACH to "Every marble its own note, all together (the game's way).",
@@ -150,12 +165,14 @@ internal fun ColumnScope.SoundLabSheet(game: Game) {
     Title("Sound lab")
     Text("Tunes the sound live on this device. Drag a knob right or up to turn it up. Copy settings to send your tuning; Reset goes back to the game's own.",
         style = Body, color = Dim, fontSize = 13.sp)
+    Text("Tuning the ${if (game.wire) "wireframe" else "wood"} look. Each look has its own sound: switch looks in Settings to tune the other. Copy settings sends both.",
+        style = Body, color = Ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
     Buttons {
         SheetButton("Copy settings", go = true) {
-            (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Divvyrune sound", r.changes()))
+            (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Divvyrune sound", game.tuningChanges()))
             game.editor.say("Sound settings copied")
         }
-        SheetButton("Reset") { set(Recipe()) }
+        SheetButton("Reset") { set(Recipe.defaultFor(game.wire)) }
     }
 
     Section("Listening")
@@ -231,7 +248,6 @@ private fun ColumnScope.HarmonyTab(game: Game, r: Recipe) {
     Toggle("Mode walk", "The mode darkens across the levels, Lydian to Aeolian; off: the mode below", r.modeWalk) { set(r.copy(modeWalk = it)) }
     Toggle("Relative chord", "A round of chords adds the first one's relative while the spread rune is wide", r.relativeChord) { set(r.copy(relativeChord = it)) }
     Toggle("Sevenths", "Convergers colour the chords with a 7th", r.sevenths) { set(r.copy(sevenths = it)) }
-    Toggle("Sus while wrong", "A way out that isn't right yet hangs on a sus chord; off: a plain triad", r.susChords) { set(r.copy(susChords = it)) }
     val sevens = Scale.entries.filter { it.sevenNote }
     Select("Mode (mode walk off)", sevens.map { it.label }, sevens.indexOf(r.mode)) { set(r.copy(mode = sevens[it])) }
     SideBySide(
@@ -239,6 +255,16 @@ private fun ColumnScope.HarmonyTab(game: Game, r: Recipe) {
         { m -> Select("Scale before solving", Scale.entries.map { it.label }, r.unfinishedScale.ordinal, m) { set(r.copy(unfinishedScale = Scale.entries[it])) } },
     )
     Label("The scales play with exit chords off.")
+    Section("Chord colours")
+    Label("How the chords sound while the build settles, while its loop is counted, and once it locks right or wrong.")
+    SideBySide(
+        { m -> Select("Settling", COLOUR_NAMES, r.chordSettle.ordinal, m) { set(r.copy(chordSettle = ChordColour.entries[it])) } },
+        { m -> Select("Counting", COLOUR_NAMES, r.chordCount.ordinal, m) { set(r.copy(chordCount = ChordColour.entries[it])) } },
+    )
+    SideBySide(
+        { m -> Select("Locked right", COLOUR_NAMES, r.chordRight.ordinal, m) { set(r.copy(chordRight = ChordColour.entries[it])) } },
+        { m -> Select("Locked wrong", COLOUR_NAMES, r.chordWrong.ordinal, m) { set(r.copy(chordWrong = ChordColour.entries[it])) } },
+    )
     Knobs {
         Knob(game, "Key", r.root.toFloat(), 36f..60f, "${NOTE_NAMES[r.root % 12]}${r.root / 12 - 1}", steps = 23) { r.copy(root = it.roundToInt()) }
         Knob(game, "Shortest chord", r.minChordTicks.toFloat(), 1f..32f, "${r.minChordTicks} t", steps = 30) { r.copy(minChordTicks = it.roundToInt()) }
@@ -246,11 +272,19 @@ private fun ColumnScope.HarmonyTab(game: Game, r: Recipe) {
         Knob(game, "Highest", r.high.toFloat(), 0f..16f, "+${r.high}", steps = 15) { r.copy(high = it.roundToInt()) }
     }
 
-    Section("Splitters")
-    Select("Splitters move pitch by", SplitMode.entries.map { it.name.lowercase() }, r.splitter.ordinal) { set(r.copy(splitter = SplitMode.entries[it])) }
+    Section("Marble pitch")
+    Toggle("Chord notes", "Marbles carry chord notes, so every step is a chord note; off: scale steps", r.chordNotes) { set(r.copy(chordNotes = it)) }
+    Select("Splitters", PitchMove.entries.map { it.name.lowercase() }, r.splitter.ordinal) { set(r.copy(splitter = PitchMove.entries[it])) }
     Label(SPLIT_NOTES.getValue(r.splitter))
+    Select("Belt corners", TURN_MOVES.map { it.name.lowercase() }, TURN_MOVES.indexOf(r.turns).coerceAtLeast(0)) { set(r.copy(turns = TURN_MOVES[it])) }
+    Label(TURN_NOTES[r.turns] ?: TURN_NOTES.getValue(PitchMove.STEP))
+    val bends = ATTRS.filter { it != Attr.PITCH }
+    Select("Pitch follows", bends.map { ATTR_NAMES.getValue(it) }, bends.indexOf(r.pitchBy).coerceAtLeast(0)) { set(r.copy(pitchBy = bends[it])) }
+    Label("A marble's notes bend with its speed, pile, path, input or its own value: none at the least, the whole bend at the most (down, if negative).")
     Knobs {
-        Knob(game, "Split step (fan)", r.splitStep.toFloat(), 1f..4f, "${r.splitStep}", steps = 2) { r.copy(splitStep = it.roundToInt()) }
+        Knob(game, "Split step", r.splitStep.toFloat(), 1f..6f, "${r.splitStep}", steps = 4) { r.copy(splitStep = it.roundToInt()) }
+        Knob(game, "Corner step", r.turnStep.toFloat(), 1f..6f, "${r.turnStep}", steps = 4) { r.copy(turnStep = it.roundToInt()) }
+        Knob(game, "Bend", r.pitchSpan.toFloat(), -8f..8f, "${if (r.pitchSpan > 0) "+" else ""}${r.pitchSpan}", steps = 15) { r.copy(pitchSpan = it.roundToInt()) }
         Knob(game, "Input spacing", r.inputSpacing.toFloat(), 0f..6f, "${r.inputSpacing}", steps = 5) { r.copy(inputSpacing = it.roundToInt()) }
     }
 
@@ -296,7 +330,7 @@ private fun ColumnScope.MixTab(game: Game, r: Recipe) {
     }
     Section("Ensemble")
     Toggle("Rune voices", "More voices double splits, joins and inputs, each fading in and out on its own rune", r.ensemble) { set(r.copy(ensemble = it)) }
-    Toggle("Glassy in wireframe", "The wireframe look swaps wooden instruments for glassy ones", r.wireSkin) { set(r.copy(wireSkin = it)) }
+    Toggle("Glassy rune voices", "The rune's voices are glassy; off: wooden", r.glassyVoices) { set(r.copy(glassyVoices = it)) }
     Knobs {
         Knob(game, "Rune voices", r.ensembleVol, 0f..1.5f, pct(r.ensembleVol)) { r.copy(ensembleVol = it) }
         Knob(game, "Notes ringing", r.synthVoices.toFloat(), 8f..128f, "${r.synthVoices}", steps = 29) { r.copy(synthVoices = it.roundToInt()) }
@@ -309,6 +343,8 @@ private fun ColumnScope.MixTab(game: Game, r: Recipe) {
         Knob(game, "Reverb", r.reverb, 0f..1f, pct(r.reverb)) { r.copy(reverb = it) }
         Knob(game, "Space (room, echo)", r.space, 0f..1f, pct(r.space)) { r.copy(space = it) }
         Knob(game, "Softness", r.softness, 0f..1f, pct(r.softness)) { r.copy(softness = it) }
+        Knob(game, "Brightness", r.brightness, 0.5f..2f, String.format(Locale.ROOT, "×%.2f", r.brightness)) { r.copy(brightness = it) }
+        Knob(game, "Room extra", r.roomExtra, 0f..1f, pct(r.roomExtra)) { r.copy(roomExtra = it) }
         Knob(game, "Weight", r.weight, 0f..1f, pct(r.weight)) { r.copy(weight = it) }
         Knob(game, "Humanize", r.humanize, 0f..0.03f, ms(r.humanize)) { r.copy(humanize = it) }
         Knob(game, "Pan width", r.panWidth, 0f..1f, pct(r.panWidth)) { r.copy(panWidth = it) }

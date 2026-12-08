@@ -75,11 +75,21 @@ enum class Scale(val label: String, val steps: IntArray) {
 }
 
 /**
- * How a splitter moves a marble's pitch. CHORD: through the chord's notes (2-way keep / up two, 3-way down / keep /
- * up). HYBRID: chord notes, by steps that grow with how many splitters deep it is. DEPTH: scale degrees by those
- * steps. FAN: scale degrees, up and down by the split step.
+ * How a piece moves the pitch of a marble passing through it, by the piece's step s, counted in what marbles carry
+ * (chord notes or scale steps, [Recipe.chordNotes]). A splitter's branches: STEP: a 2-way keeps or goes up 2s, a 3-way
+ * goes down s, keeps or goes up s. FAN: up s or down s (a 3-way's middle keeps). DEPTH: a 2-way keeps or goes up, a
+ * 3-way down, keeps or up, by a step that grows with how many splitters deep it is (× s). OWN: the same, each splitter
+ * by its own step (s × its number in board order), so two seldom undo each other. SET: the pitch becomes the
+ * splitter's own note (s × its number) plus the branch. A belt corner: STEP up s on a left turn, down s on a right;
+ * DEPTH and OWN the same by their steps; SET its own note. OFF: no change.
  */
-enum class SplitMode { CHORD, HYBRID, DEPTH, FAN }
+enum class PitchMove { OFF, STEP, FAN, DEPTH, OWN, SET }
+
+/** A chord's colour: a triad (with a 7th where convergers and [Recipe.sevenths] add one), sus2, sus4, 7th, add9, 6th, or a bare fifth. */
+enum class ChordColour(val label: String) { PLAIN(""), SUS2("sus2"), SUS4("sus"), SEVENTH("7"), ADD9("add9"), SIXTH("6"), FIFTH("5") }
+
+/** Where the build is: settling, counting its loop, its shares locked right, or locked wrong. Each has its chord colour. */
+enum class Mood { SETTLE, COUNT, RIGHT, WRONG }
 
 /** Where a role's pitch comes from: the marble's own, which input / branch / converger side / way out, height on the board, or the root. */
 enum class PitchFrom { MARBLE, WHICH, BOARD, ROOT }
@@ -177,10 +187,18 @@ class Chord(val tones: IntArray, val right: Boolean, val label: String)
     val mode: Scale = Scale.IONIAN,
     val scale: Scale = Scale.MAJOR_PENTATONIC,
     val unfinishedScale: Scale = Scale.HIRAJOSHI,
-    val splitter: SplitMode = SplitMode.CHORD,
-    /** How far FAN moves a marble, in scale degrees. */
-    val splitStep: Int = 3,
-    /** How far apart the inputs' pitches start (chord notes, or scale degrees for DEPTH and FAN). */
+    /** Marbles carry chord notes (off: scale steps): what pitch moves count in. */
+    val chordNotes: Boolean = true,
+    /** How splitters move a marble's pitch, and their step (see [PitchMove]). */
+    val splitter: PitchMove = PitchMove.STEP,
+    val splitStep: Int = 1,
+    /** How belt corners move a marble's pitch, and their step. */
+    val turns: PitchMove = PitchMove.OFF,
+    val turnStep: Int = 1,
+    /** A marble's notes bend by up to [pitchSpan] steps as [pitchBy] goes from least to most (FIXED: no bend). */
+    val pitchBy: Attr = Attr.FIXED,
+    val pitchSpan: Int = 4,
+    /** How far apart the inputs' pitches start (chord notes or scale steps). */
     val inputSpacing: Int = 1,
     /** Accents spread evenly through the loop play louder, by [accentGain] (off: every beat alike). Nothing goes quiet. */
     val accents: Boolean = false,
@@ -222,10 +240,16 @@ class Chord(val tones: IntArray, val right: Boolean, val label: String)
     val panWidth: Float = 1f,
     /** Convergers colour the chords with a 7th. */
     val sevenths: Boolean = true,
-    /** A way out that isn't right yet hangs on a sus chord (off: a plain triad). */
-    val susChords: Boolean = true,
-    /** The wireframe look swaps wooden instruments for glassy ones. */
-    val wireSkin: Boolean = true,
+    /** The chords' colour while the build settles, while its loop is counted, once it locks right, once it locks wrong. */
+    val chordSettle: ChordColour = ChordColour.SUS4,
+    val chordCount: ChordColour = ChordColour.SUS4,
+    val chordRight: ChordColour = ChordColour.PLAIN,
+    val chordWrong: ChordColour = ChordColour.SUS4,
+    /** How bright the filter is (× this), and how much more goes to the room. */
+    val brightness: Float = 1.35f,
+    val roomExtra: Float = 0.2f,
+    /** The rune's voices are glassy (off: wooden). */
+    val glassyVoices: Boolean = true,
     /** How far each tide moves its part of the sound: filter brightness, swell loudness, stereo spread, flange mix, echo feedback. */
     val filterTide: Float = 0.5f,
     val swellTide: Float = 0.49957678f,
@@ -290,11 +314,13 @@ class Chord(val tones: IntArray, val right: Boolean, val label: String)
 ) {
     fun part(r: Role) = parts[r] ?: PARTS.getValue(r)
 
-    /** What differs from the game's own sound, as JSON (each changed part whole): what the sound lab copies out. */
-    fun changes(): String {
+    /** What differs from [base] (the game's own sound), as JSON (each changed part whole): what the sound lab copies out. */
+    fun changes(base: Recipe = Recipe()): String = changesOf(base).toString()
+
+    private fun changesOf(baseRecipe: Recipe): kotlinx.serialization.json.JsonObject {
         val json = kotlinx.serialization.json.Json { encodeDefaults = true }
         val mine = json.encodeToJsonElement(serializer(), this) as kotlinx.serialization.json.JsonObject
-        val base = json.encodeToJsonElement(serializer(), Recipe()) as kotlinx.serialization.json.JsonObject
+        val base = json.encodeToJsonElement(serializer(), baseRecipe) as kotlinx.serialization.json.JsonObject
         val out = LinkedHashMap<String, kotlinx.serialization.json.JsonElement>()
         for ((k, v) in mine) {
             if (k == "parts") {
@@ -302,16 +328,57 @@ class Chord(val tones: IntArray, val right: Boolean, val label: String)
                 if (p.isNotEmpty()) out[k] = kotlinx.serialization.json.JsonObject(p)
             } else if (base[k] != v) out[k] = v
         }
-        return kotlinx.serialization.json.JsonObject(out).toString()
+        return kotlinx.serialization.json.JsonObject(out)
     }
 
     companion object {
+        /** Each look's own sound as the game ships it; the wood look starts as the wireframe's. */
+        val WIRE by lazy { Recipe() }
+        val WOOD by lazy { WIRE }
+        fun defaultFor(wire: Boolean) = if (wire) WIRE else WOOD
+
+        /** What the sound lab copies out: what differs in each look's tuning from that look's own sound. */
+        fun changes(wood: Recipe, wire: Recipe): String = kotlinx.serialization.json.JsonObject(
+            mapOf("wood" to wood.changesOf(WOOD), "wire" to wire.changesOf(WIRE))
+        ).toString()
+
+        /**
+         * A tuning saved before each look had its own, made current: splitter modes carried their units (CHORD and
+         * HYBRID chord notes, DEPTH and FAN scale steps; the old split step only moved FAN), the wireframe swapped
+         * wooden instruments for glassy ones ([skin], unless switched off) and hung wrong ways out on sus chords
+         * (unless switched off). The result plays as the wireframe did.
+         */
+        fun fromOld(o: kotlinx.serialization.json.JsonObject): kotlinx.serialization.json.JsonObject {
+            fun str(k: String) = (o[k] as? kotlinx.serialization.json.JsonPrimitive)?.content
+            val m = o.toMutableMap()
+            fun put(k: String, v: Any) { m[k] = when (v) { is Boolean -> kotlinx.serialization.json.JsonPrimitive(v); is Number -> kotlinx.serialization.json.JsonPrimitive(v); else -> kotlinx.serialization.json.JsonPrimitive(v.toString()) } }
+            val old = str("splitter") ?: "CHORD"
+            when (old) {
+                "CHORD" -> { put("splitter", "STEP"); m.remove("splitStep") }
+                "HYBRID" -> { put("splitter", "DEPTH"); m.remove("splitStep") }
+                "DEPTH" -> { put("splitter", "DEPTH"); put("chordNotes", false); m.remove("splitStep") }
+                "FAN" -> { put("splitter", "FAN"); put("chordNotes", false); put("splitStep", str("splitStep")?.toIntOrNull() ?: 3) }
+            }
+            val glassy = str("wireSkin") != "false"
+            m.remove("wireSkin")
+            if (!glassy) put("glassyVoices", false)
+            if (str("susChords") == "false") for (k in listOf("chordSettle", "chordCount", "chordWrong")) put(k, "PLAIN")
+            m.remove("susChords")
+            val parts = o["parts"] as? kotlinx.serialization.json.JsonObject
+            if (parts != null && glassy) m["parts"] = kotlinx.serialization.json.JsonObject(parts.mapValues { (_, p) ->
+                val po = p as? kotlinx.serialization.json.JsonObject ?: return@mapValues p
+                val i = (po["inst"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.let { n -> Inst.entries.firstOrNull { it.name == n } }
+                if (i == null) po else kotlinx.serialization.json.JsonObject(po + ("inst" to kotlinx.serialization.json.JsonPrimitive(Score.skin(i, true).name)))
+            })
+            return kotlinx.serialization.json.JsonObject(m)
+        }
+
         val PARTS = mapOf(
             Role.APPEAR to Part(Inst.HAT, 0.21399768f, 0, 1.1946539f, PitchFrom.WHICH, on = false),
             Role.SPLIT to Part(Inst.COWBELL, 0.13209479f, -1, 3.2099829f, PitchFrom.MARBLE, on = false, shows = emptyList()),
             Role.JOIN to Part(Inst.BLOCK, 0.2021679f, -1, 0.96886915f, PitchFrom.MARBLE, on = false),
             Role.VANISH to Part(Inst.GLASS, 0.22472562f, 0, 1.9173756f, PitchFrom.MARBLE, shows = listOf(Visual.RING, Visual.SPLATTER, Visual.PATH)),
-            Role.STACK to Part(Inst.KNOCK, 0.49688858f, 0, 1.9941137f, PitchFrom.ROOT, on = false),
+            Role.STACK to Part(Inst.TICK, 0.49688858f, 0, 1.9941137f, PitchFrom.ROOT, on = false),
             Role.FLIP to Part(Inst.HAT, 0.13465081f, 0, 2.0134444f, PitchFrom.BOARD, on = false),
             // the build's own sounds: ring is the longest they hold (the pad and the beat hold a bar, up to it)
             Role.PAD to Part(Inst.PLUCK, 0.120719396f, -1, 1.467279f, PitchFrom.ROOT),
@@ -326,8 +393,8 @@ class Chord(val tones: IntArray, val right: Boolean, val label: String)
             Role.JOIN_OUT to Part(Inst.COWBELL, 0.14797667f, -1, 0.2697671f, PitchFrom.MARBLE, on = false, shows = emptyList()),
             Role.BRIDGE_IN to Part(Inst.BLOCK, 0.2f, 0, 0.15f, PitchFrom.BOARD, on = false),
             Role.BRIDGE_OUT to Part(Inst.BLOCK, 0.2f, 1, 0.15f, PitchFrom.BOARD, on = false),
-            Role.MACHINE_IN to Part(Inst.FELT, 0.25f, 0, 0.8f, PitchFrom.MARBLE, on = false),
-            Role.MACHINE_OUT to Part(Inst.FELT, 0.25f, 1, 0.8f, PitchFrom.MARBLE, on = false),
+            Role.MACHINE_IN to Part(Inst.BELL, 0.25f, 0, 0.8f, PitchFrom.MARBLE, on = false),
+            Role.MACHINE_OUT to Part(Inst.BELL, 0.25f, 1, 0.8f, PitchFrom.MARBLE, on = false),
         )
         /** The order roles come in as a build plays. A marble leaving is always heard. */
         val LAYERS = listOf(Role.SPLIT, Role.JOIN, Role.STACK, Role.APPEAR, Role.FLIP, Role.GROW, Role.SCATTER, Role.CARRY,
@@ -422,6 +489,11 @@ class Score(private val random: Random = Random.Default) {
     private var sc = Recipe.MODES[1]
     /** How many splitters deep each node is. */
     private var depth = IntArray(0)
+    /** Each splitter's and each belt corner's number among its kind, in board order (from 1). */
+    private var own = IntArray(0)
+    /** Each belt's turn: 1 left, -1 right, 0 straight on. */
+    private var turn = IntArray(0)
+    private var inputs = 1
     private var key = 0
 
     var tides: List<Tide> = emptyList(); private set
@@ -429,6 +501,8 @@ class Score(private val random: Random = Random.Default) {
     /** Every way out was right at the last loop's start. */
     var solved = false; private set
     var chord: Chord? = null; private set
+    /** Where the build was at the last loop's start, which colours its chords. */
+    var mood = Mood.SETTLE; private set
     var mix = Mix(); private set
     /** The sounds that played on the last tick, for the board to flash. */
     var flashes: List<Flash> = emptyList(); private set
@@ -460,13 +534,13 @@ class Score(private val random: Random = Random.Default) {
 
     /**
      * One tick: [sim] has just stepped. Level [number] of [count] sets the key and mode; [exitRight] says whether the way
-     * out at a node is right now; [tickSeconds] is how long a tick lasts at the current speed; [ahead] is how long
+     * out at a node is right now, [locked] whether the shares have locked (with [exitRight], the [Mood]); [tickSeconds] is how long a tick lasts at the current speed; [ahead] is how long
      * (s) before the tick is drawn its notes are worked out, added to each note's delay. Returns the notes to play;
      * [mix] has the effects' targets and [flashes] what sounded (their delays from when the tick is drawn).
      */
     fun tick(
         sim: Sim, graph: Graph, level: Level, cycle: Cycle?, number: Int, count: Int, exitRight: (Int) -> Boolean,
-        wire: Boolean, tickSeconds: Float, ahead: Float = 0f
+        locked: Boolean, tickSeconds: Float, ahead: Float = 0f
     ): List<Note> {
         if (sim !== this.sim) { tone.clear(); born.clear(); this.sim = sim }
         val lk = "${level.name}/$number/$count"
@@ -497,6 +571,7 @@ class Score(private val random: Random = Random.Default) {
             val fp = recipe.part(Role.FOUND)
             if (fp.on && !settling && pass == 0) out += Note(fp.inst, lifted(freqOf(0, fp.oct), fp.inst), fp.vol, 0f, fp.decay)
             solved = all
+            mood = if (locked) (if (all) Mood.RIGHT else Mood.WRONG) else if (settling) Mood.SETTLE else Mood.COUNT
             val e = v[4]
             echoTime = min(3.5, (if (e > 0.15) 3.0 else if (e < -0.15) 2.0 else 1.5) * tickSeconds).toFloat()
             // each chord holds for enough passes to last MIN_CHORD_TICKS; a round plays every way out's chord, and while
@@ -516,11 +591,21 @@ class Score(private val random: Random = Random.Default) {
                 val i = round.getOrElse(chordAt) { 0 }
                 val root = if (i < 0) (prog[0] + 5) % 7 else prog[i]
                 val ok = if (i < 0) all else right[i]
-                val sus = !ok && recipe.susChords
-                val seventh = !sus && convergers > 0 && recipe.sevenths
-                val tones = if (sus) intArrayOf(root, root + 3, root + 4)
-                    else intArrayOf(root, root + 2, root + 4) + (if (seventh) intArrayOf(root + 6) else IntArray(0))
-                Chord(tones, ok, Recipe.ROMAN[root] + if (sus) "sus" else if (seventh) "7" else "")
+                val colour = when (mood) {
+                    Mood.SETTLE -> recipe.chordSettle; Mood.COUNT -> recipe.chordCount
+                    Mood.RIGHT -> recipe.chordRight; Mood.WRONG -> recipe.chordWrong
+                }
+                val seventh = colour == ChordColour.PLAIN && convergers > 0 && recipe.sevenths
+                val tones = when (colour) {
+                    ChordColour.PLAIN -> intArrayOf(root, root + 2, root + 4) + (if (seventh) intArrayOf(root + 6) else IntArray(0))
+                    ChordColour.SUS2 -> intArrayOf(root, root + 1, root + 4)
+                    ChordColour.SUS4 -> intArrayOf(root, root + 3, root + 4)
+                    ChordColour.SEVENTH -> intArrayOf(root, root + 2, root + 4, root + 6)
+                    ChordColour.ADD9 -> intArrayOf(root, root + 2, root + 4, root + 8)
+                    ChordColour.SIXTH -> intArrayOf(root, root + 2, root + 4, root + 5)
+                    ChordColour.FIFTH -> intArrayOf(root, root + 4)
+                }
+                Chord(tones, ok, Recipe.ROMAN[root] + if (seventh) "7" else colour.label)
             }
             if (recipe.exitChords) pad(out, chord!!, max(bar, recipe.minChordTicks) * tickSeconds)
         }
@@ -536,6 +621,7 @@ class Score(private val random: Random = Random.Default) {
             val to = nodes[c.to]
             val at = c.at
             var t: Int
+            bend = bendOf(c.item)
             if (from.kind == Kind.SRC) {
                 t = startPitch(from.inputId)
                 born[c.id] = tk
@@ -549,6 +635,7 @@ class Score(private val random: Random = Random.Default) {
                     if (recipe.splitEvery || b == k - 1) raw += Raw(Role.SPLIT, pitch(Role.SPLIT, t, b, c.from), c.from, c.id, at = at)
                     raw += Raw(Role.FLIP, pitch(Role.FLIP, t, (b + 1) % k, c.from), c.from, -1, at = at)
                 }
+                if (from.kind == Kind.BELT && turn.getOrElse(c.from) { 0 } != 0) t = turnMove(t, c.from, turn[c.from])
                 if (from.kind == Kind.MERGE) raw += Raw(Role.JOIN_OUT, pitch(Role.JOIN_OUT, t, 0, c.from), c.from, c.id, at = at)
                 if (from.bridge != null) raw += Raw(Role.BRIDGE_OUT, pitch(Role.BRIDGE_OUT, t, 0, c.from), c.from, c.id, at = at)
                 if (from.outPort != NONE) raw += Raw(Role.MACHINE_OUT, pitch(Role.MACHINE_OUT, t, from.outPort, c.from), c.from, c.id, at = at)
@@ -566,6 +653,7 @@ class Score(private val random: Random = Random.Default) {
             if (to.bridge != null) raw += Raw(Role.BRIDGE_IN, pitch(Role.BRIDGE_IN, t, 0, c.to), c.to, c.id, at = at)
             if (to.inPort != NONE) raw += Raw(Role.MACHINE_IN, pitch(Role.MACHINE_IN, t, to.inPort, c.to), c.to, c.id, at = at)
         }
+        bend = 0
         // marbles entering one cell together, each with where it came from: at one cell a tick, everything in the
         // cell (piles waiting at a dead end too); with marble speeds, those crossing in at the same moment
         val speeding = sim.speeds?.on == true
@@ -591,14 +679,18 @@ class Score(private val random: Random = Random.Default) {
             val biggest = groups.values.maxBy { it.size }
             if (groups.size == 1) raw += Raw(Role.CARRY, pitch(Role.CARRY, tone[pile[0].first.id] ?: 0, pile.size - 2, j), j, -1, at = at)
             else if (biggest.size >= 2) pile.filter { it !in biggest }.forEachIndexed { k, (m) ->
+                bend = bendOf(m, pile.size)
                 raw += Raw(Role.GROW, pitch(Role.GROW, tone[m.id] ?: 0, k, j), j, m.id, strum = k, at = at)
+                bend = 0
             }
         }
         for ((key, ms) in sim.crossings.groupBy { it.from to it.at }) {
             if (ms.size < 2 || ms.map { it.to }.distinct().size < 2) continue
             val first = ms[0].to
             ms.filter { it.to != first }.forEachIndexed { k, c ->
+                bend = bendOf(c.item, ms.size)
                 raw += Raw(Role.SCATTER, pitch(Role.SCATTER, tone[c.id] ?: 0, k, key.first), key.first, c.id, strum = k, at = key.second)
+                bend = 0
             }
         }
         if (recipe.pilePitch != PilePitch.EACH) pilePitch(raw)
@@ -637,7 +729,7 @@ class Score(private val random: Random = Random.Default) {
             // a marble sounds as it passes the edge, partway through the tick
             val late = m.at * tickSeconds
             val g = m.gain * norm * vel * 0.5 * hush * acc
-            for ((inst, lg) in layersFor(m.role, part.inst, wire)) {
+            for ((inst, lg) in layersFor(m.role, part.inst)) {
                 out += Note(inst, lifted(freq, inst), (g * lg).toFloat(), pan.toFloat(), (part.decay * ring * far).toFloat(), (jitter + m.strum * recipe.strum + late).toFloat())
             }
             val delay = (m.strum * recipe.strum + m.at * tickSeconds).toFloat()
@@ -649,8 +741,8 @@ class Score(private val random: Random = Random.Default) {
 
         // where the effects head
         val sp = recipe.space * 2
-        val light = (1.25 - 0.5 * recipe.weight) * (if (wire) 1.35 else 1.0) * (1 + recipe.filterTide * v[0])
-        val room = (if (solved) recipe.roomSolved else recipe.roomBefore) * sp + if (wire) 0.2 else 0.0
+        val light = (1.25 - 0.5 * recipe.weight) * recipe.brightness * (1 + recipe.filterTide * v[0])
+        val room = (if (solved) recipe.roomSolved else recipe.roomBefore) * sp + recipe.roomExtra.toDouble()
         mix = Mix(
             master = (recipe.master * (1 + recipe.swellTide * v[1])).toFloat(),
             cutoff = min(18000.0, (14000 * (1.0 - recipe.softness).pow(1.6) + 1400) * (if (settling && recipe.settle) recipe.settleOpen.toDouble() else 1.0) * light).toFloat(),
@@ -751,29 +843,40 @@ class Score(private val random: Random = Random.Default) {
     }
 
     /** The instruments playing [role] now: its own, and the ensemble's voices for it as their tides allow. */
-    fun layersFor(role: Role, base: Inst, wireLook: Boolean): List<Pair<Inst, Double>> {
-        val wire = wireLook && recipe.wireSkin
+    fun layersFor(role: Role, base: Inst): List<Pair<Inst, Double>> {
         val out = ArrayList<Pair<Inst, Double>>()
         var most = 0.0
         ensemble.forEachIndexed { i, l ->
             if (l.role != role) return@forEachIndexed
             val g = layerGain(i).toDouble()
             most = max(most, g)
-            if (g > 0.04) out += skin(l.inst, wire) to g * recipe.ensembleVol
+            if (g > 0.04) out += skin(l.inst, recipe.glassyVoices) to g * recipe.ensembleVol
         }
-        out.add(0, skin(base, wire) to 1 - 0.55 * most)
+        out.add(0, base to 1 - 0.55 * most)
         return out
     }
 
     /** Whether marbles carry chord-note indices (else scale degrees). */
-    private val toneMode get() = recipe.splitter == SplitMode.CHORD || recipe.splitter == SplitMode.HYBRID
+    private val toneMode get() = recipe.chordNotes
+
+    /** A pitch kept in range, in what marbles carry. */
+    private fun wrap(x: Int) = if (toneMode) wrapTone(x) else wrapDeg(x)
 
     /** Where input [k]'s marbles start. */
-    private fun startPitch(k: Int) = if (toneMode) wrapTone(k * recipe.inputSpacing) else wrapDeg(k * recipe.inputSpacing)
+    private fun startPitch(k: Int) = wrap(k * recipe.inputSpacing)
 
-    /** A role's pitch as a scale degree: a marble's chord note, or anything else held to the chord. */
+    /** How far the marble sounding now bends its notes ([Recipe.pitchBy]), in what marbles carry. */
+    private var bend = 0
+
+    private fun bendOf(it: Item?, pile: Int = 1): Int {
+        val a = recipe.pitchBy
+        if (it == null || a == Attr.FIXED || a == Attr.PITCH) return 0
+        return (attrValue(a, it, pile, recipe, inputs, null) * recipe.pitchSpan).roundToInt()
+    }
+
+    /** A role's pitch as a scale degree: a marble's chord note (bent), or anything else held to the chord. */
     private fun pitch(role: Role, marble: Int, which: Int, node: Int): Int = when (recipe.part(role).from) {
-        PitchFrom.MARBLE -> if (toneMode) degOfTone(marble) else marble
+        PitchFrom.MARBLE -> if (toneMode) degOfTone(marble + bend) else marble + bend
         PitchFrom.WHICH -> snap(max(0, which) * 2)
         PitchFrom.BOARD -> snap((y1 - nodeY.getOrElse(node) { y1 }).roundToInt())
         PitchFrom.ROOT -> snap(0)
@@ -781,15 +884,33 @@ class Score(private val random: Random = Random.Default) {
 
     private fun tones() = chord?.tones ?: intArrayOf(0, 2, 4)
 
-    /** A marble's new pitch leaving splitter [node] by branch [b] of [k] (see [SplitMode]). */
+    /** The DEPTH step at [node], by how many splitters deep it is. */
+    private fun depthStep(node: Int) = Recipe.DEPTH_STEPS[Math.floorMod(max(1, depth.getOrElse(node) { 1 }) - 1, Recipe.DEPTH_STEPS.size)]
+
+    /** A marble's new pitch leaving splitter [node] by branch [b] of [k] (see [PitchMove]). */
     private fun splitMove(t: Int, node: Int, k: Int, b: Int): Int {
-        val st = Recipe.DEPTH_STEPS[Math.floorMod(depth.getOrElse(node) { 1 } - 1, Recipe.DEPTH_STEPS.size)]
         val s = recipe.splitStep
+        val mine = s * own.getOrElse(node) { 1 }
+        val up = if (k == 2) (if (b == 0) 0 else 1) else b - 1
         return when (recipe.splitter) {
-            SplitMode.CHORD -> wrapTone(t + if (k == 2) (if (b == 0) 0 else 2) else b - 1)
-            SplitMode.HYBRID -> wrapTone(t + if (k == 2) (if (b == 0) 0 else st) else (b - 1) * st)
-            SplitMode.DEPTH -> wrapDeg(t + if (k == 2) (if (b == 0) 0 else st) else (b - 1) * st)
-            SplitMode.FAN -> wrapDeg(t + if (k == 2) (if (b == 0) s else -s) else (if (b == 0) s else if (b == 1) 0 else -s))
+            PitchMove.OFF -> t
+            PitchMove.STEP -> wrap(t + if (k == 2) 2 * up * s else up * s)
+            PitchMove.FAN -> wrap(t + if (k == 2) (if (b == 0) s else -s) else (if (b == 0) s else if (b == 1) 0 else -s))
+            PitchMove.DEPTH -> wrap(t + up * depthStep(node) * s)
+            PitchMove.OWN -> wrap(t + up * mine)
+            PitchMove.SET -> wrap(mine + b)
+        }
+    }
+
+    /** A marble's new pitch leaving belt corner [node], turning [dir] (1 left, -1 right) (see [PitchMove]). */
+    private fun turnMove(t: Int, node: Int, dir: Int): Int {
+        val s = recipe.turnStep
+        return when (recipe.turns) {
+            PitchMove.OFF -> t
+            PitchMove.STEP, PitchMove.FAN -> wrap(t + dir * s)
+            PitchMove.DEPTH -> wrap(t + dir * depthStep(node) * s)
+            PitchMove.OWN -> wrap(t + dir * s * own.getOrElse(node) { 1 })
+            PitchMove.SET -> wrap(s * own.getOrElse(node) { 1 })
         }
     }
 
@@ -826,10 +947,10 @@ class Score(private val random: Random = Random.Default) {
     }
 
     /** [role]'s sound on its own: three notes up the chord, to hear it in the sound lab. */
-    fun preview(role: Role, wire: Boolean): List<Note> {
+    fun preview(role: Role): List<Note> {
         val p = recipe.part(role)
         return listOf(0, 2, 4).mapIndexed { i, d ->
-            val inst = if (role.marble) skin(p.inst, wire && recipe.wireSkin) else p.inst
+            val inst = p.inst
             Note(inst, lifted(freqOf(d, p.oct), inst), p.vol * 0.5f, 0f, p.decay, i * 0.17f)
         }
     }
@@ -866,6 +987,19 @@ class Score(private val random: Random = Random.Default) {
         while (q.isNotEmpty()) {
             val i = q.removeFirst()
             for (j in nodes[i].succ) if (hops[j] < 0) { hops[j] = hops[i] + 1; depth[j] = depth[i] + if (nodes[j].kind == Kind.SPLIT) 1 else 0; q += j }
+        }
+        inputs = max(1, level.inputs.size)
+        own = IntArray(nodes.size)
+        turn = IntArray(nodes.size)
+        var splitNo = 0
+        var cornerNo = 0
+        nodes.forEachIndexed { i, n ->
+            if (n.kind == Kind.SPLIT) own[i] = ++splitNo
+            if (n.kind == Kind.BELT && n.bridge == null && n.tile.kind == Kind.BELT && n.tile.from != NONE && n.tile.out != NONE) {
+                val heading = (n.tile.from + 2) % 4
+                turn[i] = when (n.tile.out) { (heading + 1) % 4 -> -1; (heading + 3) % 4 -> 1; else -> 0 }
+                if (turn[i] != 0) own[i] = ++cornerNo
+            }
         }
         exits = graph.exits.toIntArray()
         val used = ArrayList<Int>()
@@ -917,10 +1051,10 @@ class Score(private val random: Random = Random.Default) {
             Role.JOIN to listOf(Inst.MARIMBA, Inst.FELT, Inst.KALIMBA, Inst.BELL),
             Role.APPEAR to listOf(Inst.HAT, Inst.KNOCK, Inst.TICK),
         )
-        private val WIRE = mapOf(Inst.MARIMBA to Inst.GLASS, Inst.FELT to Inst.BELL, Inst.KNOCK to Inst.TICK, Inst.KALIMBA to Inst.GLASS)
+        private val GLASSY = mapOf(Inst.MARIMBA to Inst.GLASS, Inst.FELT to Inst.BELL, Inst.KNOCK to Inst.TICK, Inst.KALIMBA to Inst.GLASS)
 
-        /** The wireframe look swaps wooden sounds for glassy ones. */
-        fun skin(i: Inst, wire: Boolean) = if (wire) WIRE[i] ?: i else i
+        /** A wooden instrument's glassy counterpart ([glassy]), or the instrument itself. */
+        fun skin(i: Inst, glassy: Boolean) = if (glassy) GLASSY[i] ?: i else i
 
         /**
          * The rune's numbers: the odd primes in the level's rates, then in its splitter and converger counts and its
@@ -948,4 +1082,26 @@ class Score(private val random: Random = Random.Default) {
         private fun frac(x: Double) = x - floor(x)
         private fun smooth(a: Double, b: Double, x: Double): Double { val t = ((x - a) / (b - a)).coerceIn(0.0, 1.0); return t * t * (3 - 2 * t) }
     }
+}
+
+/**
+ * Where marble [it] (travelling in a pile of [pile]) stands on [a], from 0 (least) to 1 (most): speed and pile on a log
+ * scale (speed between the slowest and fastest [r] allows, pile from 1 to 16), pitch (scale degree [pitch]) across the
+ * lowest to highest degree, path over 40 cells, input by number (of [inputs]), its own a value spread evenly by its
+ * number. FIXED is 1.
+ */
+fun attrValue(a: Attr, it: Item, pile: Int, r: Recipe, inputs: Int, pitch: Int?): Float {
+    val t = when (a) {
+        Attr.FIXED -> 1.0
+        Attr.SPEED -> {
+            val lo = -ln(r.slowest.toDouble()); val hi = ln(r.fastest.toDouble())
+            (ln(it.speed.toDouble()) - lo) / (hi - lo)
+        }
+        Attr.PILE -> log2(pile.toDouble()) / 4
+        Attr.PITCH -> pitch?.let { d -> (d - r.low).toDouble() / (r.high - r.low).coerceAtLeast(1) } ?: 0.5
+        Attr.PATH -> it.steps / 40.0
+        Attr.INPUT -> if (inputs <= 1) 0.0 else it.src.toDouble() / (inputs - 1)
+        Attr.OWN -> (it.id * 0.6180339887).let { x -> x - floor(x) }
+    }
+    return t.toFloat().coerceIn(0f, 1f)
 }

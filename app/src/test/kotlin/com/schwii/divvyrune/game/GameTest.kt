@@ -47,6 +47,40 @@ class GameTest {
         return g.sheet as Sheet.Result
     }
 
+    @Test fun `a way out's count goes up the moment its marbles cross out, by as many as cross together`() {
+        val g = play()
+        assertNull(g.buildFromText(quarter))
+        val b = g.board
+        b.playing = true
+        val exits = b.graph.exits
+        fun tag(e: Int) = b.exitTag(e)?.first?.takeIf { '/' in it && b.lock == null }
+        fun count(e: Int) = tag(e)?.substringBefore('/')?.toInt()
+        var firstTick = -1   // the tick the count began on: it shows 0/0, its marbles not counted
+        var prev = exits.associateWith { count(it) }
+        var prevTick = b.sim.tick
+        var prevAlpha = b.alpha
+        var prevCross = b.sim.crossings.toList()
+        var rose = 0
+        while (b.lock == null) {
+            b.advance(3f)
+            for (e in exits) {
+                val was = prev[e] ?: continue
+                val now = count(e) ?: continue
+                if (now == was) continue
+                // only marbles crossing into this way out since the last frame, by the board's clock, count
+                // (a frame that runs into the next tick also sees the rest of the last one's)
+                val from = if (b.sim.tick == prevTick) prevAlpha else 0f
+                val crossed = b.sim.crossings.count { it.to == e && it.at > from && it.at <= b.alpha } +
+                    if (b.sim.tick == prevTick || prevTick == firstTick) 0 else prevCross.count { it.to == e && it.at > prevAlpha }
+                assertEquals("tick ${b.sim.tick}", crossed, now - was)
+                rose++
+            }
+            if (firstTick < 0 && exits.any { tag(it) != null }) firstTick = b.sim.tick
+            prev = exits.associateWith { count(it) }; prevTick = b.sim.tick; prevAlpha = b.alpha; prevCross = b.sim.crossings.toList()
+        }
+        assertTrue(rose > 0)
+    }
+
     @Test fun `a solved lock records the best score and offers the next level`() {
         val store = MemoryStore()
         val g = play(store)
@@ -463,12 +497,43 @@ class GameTest {
         val r = com.schwii.divvyrune.sound.Recipe(splitEvery = true, master = 0.3f)
         g.tune(r, keep = false)
         assertEquals(r, g.score.recipe)
-        assertNull("a slider's tuning is kept once let go", Saves(store).recipe)
+        assertNull("a slider's tuning is kept once let go", Saves(store).recipe("wood"))
         g.keepTuning()
         assertEquals(r, Game(Saves(store)).score.recipe)
         g.tune(com.schwii.divvyrune.sound.Recipe())
-        assertNull("the game's own sound saves nothing", Saves(store).recipe)
-        g.tune(com.schwii.divvyrune.sound.Recipe(tempo = 4f))
+        assertNull("the game's own sound saves nothing", Saves(store).recipe("wood"))
+        val wood = com.schwii.divvyrune.sound.Recipe(tempo = 4f)
+        g.tune(wood)
         assertEquals("tempo is ticks a second at the default speed, ×1", 4f, g.board.ticksPerSecond)
+
+        // each look has its own tuning, and Copy settings sends both
+        try {
+            g.wire = true
+            assertEquals(com.schwii.divvyrune.sound.Recipe.WIRE, g.score.recipe)
+            val wire = com.schwii.divvyrune.sound.Recipe(master = 0.5f)
+            g.tune(wire)
+            g.wire = false
+            assertEquals(wood, g.score.recipe)
+            assertEquals(wire, Saves(store).recipe("wire"))
+            assertEquals("""{"wood":{"tempo":4.0},"wire":{"master":0.5}}""", g.tuningChanges())
+        } finally { com.schwii.divvyrune.wood.Look.wire = false }
+    }
+
+    @Test fun `a tuning saved before each look had its own becomes both looks', and nothing else is lost`() {
+        val old = """{"level":"01","look":"wood","lab":true,"recipe":{"master":0.3,"splitter":"FAN","susChords":false,"wireSkin":true,""" +
+            """"parts":{"STACK":{"inst":"KNOCK","vol":0.5,"oct":0,"decay":2.0,"from":"ROOT"}}}}"""
+        val saves = Saves(MemoryStore(old))
+        assertEquals("01", saves.cur)
+        assertTrue(saves.lab)
+        val r = saves.recipe("wood")!!
+        assertEquals(r, saves.recipe("wire"))
+        assertEquals(0.3f, r.master)
+        assertEquals(com.schwii.divvyrune.sound.PitchMove.FAN, r.splitter)
+        assertFalse("FAN moved scale steps", r.chordNotes)
+        assertEquals("the old split step's default", 3, r.splitStep)
+        assertEquals(com.schwii.divvyrune.sound.ChordColour.PLAIN, r.chordWrong)
+        assertEquals("wooden sounds turn glassy, as the wireframe played them", com.schwii.divvyrune.sound.Inst.TICK, r.part(com.schwii.divvyrune.sound.Role.STACK).inst)
+        // the old default (chord splitters, sus while wrong, glassy) is the game's own sound
+        assertNull(Saves(MemoryStore("""{"recipe":{"splitStep":2}}""")).recipe("wood"))
     }
 }

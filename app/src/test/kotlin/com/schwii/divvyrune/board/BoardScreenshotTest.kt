@@ -140,7 +140,7 @@ class BoardScreenshotTest {
             val s = BoardState(level, decodeGrid(code).tiles!!, density).apply { this.recipe = recipe.copy(flashColour = colour) }
             val score = com.schwii.divvyrune.sound.Score(kotlin.random.Random(1)).also { it.recipe = s.recipe }
             s.onLiveTick = {
-                score.tick(s.sim, s.graph, s.level, s.cycles.cycle, 5, 17, { true }, false, 1f / s.ticksPerSecond)
+                score.tick(s.sim, s.graph, s.level, s.cycles.cycle, 5, 17, { true }, true, 1f / s.ticksPerSecond)
                 s.flash(score.flashes)
             }
             s.fit(w.toFloat(), h.toFloat())
@@ -166,7 +166,7 @@ class BoardScreenshotTest {
                 val s = BoardState(level, decodeGrid(code).tiles!!, density).apply { recipe = com.schwii.divvyrune.sound.Recipe(buildUp = false) }
                 val score = com.schwii.divvyrune.sound.Score(kotlin.random.Random(1)).also { it.recipe = s.recipe }
                 s.onLiveTick = {
-                    score.tick(s.sim, s.graph, s.level, s.cycles.cycle, 5, 17, { true }, false, 1f / s.ticksPerSecond)
+                    score.tick(s.sim, s.graph, s.level, s.cycles.cycle, 5, 17, { true }, true, 1f / s.ticksPerSecond)
                     s.flash(score.flashes)
                 }
                 s.fit(w.toFloat(), h.toFloat())

@@ -124,9 +124,11 @@ fun parseFrac(s: String): Frac? = s.split('/').mapNotNull { it.trim().toIntOrNul
     val sound: Boolean = true,
     /** Held runes, by level name: each held rune's name and where it's held (radians). */
     val runes: Map<String, Map<String, Double>> = emptyMap(),
-    /** The sound lab: whether it's unlocked, and this device's tuning (null: the game's own). */
+    /** The sound lab: whether it's unlocked, and this device's tuning per look ("wood", "wire"; missing: the look's own). */
     val lab: Boolean = false,
-    val recipe: com.schwii.divvyrune.sound.Recipe? = null,
+    val recipes: Map<String, com.schwii.divvyrune.sound.Recipe> = emptyMap(),
+    /** The one tuning both looks shared before each had its own, as saved then: read once into [recipes]. */
+    val recipe: kotlinx.serialization.json.JsonObject? = null,
     /** This device's sound timing: milliseconds sounds go out early beyond the output delay it reports (negative: later). */
     val soundEarly: Int = 0,
 )
@@ -156,8 +158,17 @@ class MemoryStore(var json: String? = null) : SaveStore {
 /** Saves per level and best scores, by level name, written through to [store] on every change. */
 class Saves(private val store: SaveStore) {
     private val json = Json { ignoreUnknownKeys = true }
-    var data: SaveData = store.read()?.let { runCatching { withMachines(json.decodeFromString<SaveData>(it)) }.getOrNull() } ?: SaveData()
+    var data: SaveData = store.read()?.let { runCatching { withTunings(withMachines(json.decodeFromString<SaveData>(it))) }.getOrNull() } ?: SaveData()
         private set
+
+    /** A tuning saved before each look had its own becomes both looks' (as the wireframe played it). */
+    private fun withTunings(d: SaveData): SaveData {
+        val old = d.recipe ?: return d
+        val r = runCatching { json.decodeFromJsonElement(com.schwii.divvyrune.sound.Recipe.serializer(), com.schwii.divvyrune.sound.Recipe.fromOld(old)) }.getOrNull()
+        val both = if (r == null || d.recipes.isNotEmpty()) d.recipes
+            else listOf("wood", "wire").filter { r != com.schwii.divvyrune.sound.Recipe.defaultFor(it == "wire") }.associateWith { r }
+        return d.copy(recipes = both, recipe = null)
+    }
 
     /**
      * Bests saved before they kept their builds: their solving build stands in for every metric, so it's a machine
@@ -196,10 +207,12 @@ class Saves(private val store: SaveStore) {
         get() = data.lab
         set(v) { if (v != data.lab) put(data.copy(lab = v)) }
 
-    /** This device's sound tuning from the sound lab; null for the game's own. */
-    var recipe: com.schwii.divvyrune.sound.Recipe?
-        get() = data.recipe
-        set(v) { if (v != data.recipe) put(data.copy(recipe = v)) }
+    /** This device's sound tuning for [look] ("wood" or "wire") from the sound lab; null for the look's own. */
+    fun recipe(look: String): com.schwii.divvyrune.sound.Recipe? = data.recipes[look]
+
+    fun putRecipe(look: String, r: com.schwii.divvyrune.sound.Recipe?) {
+        if (r != data.recipes[look]) put(data.copy(recipes = if (r == null) data.recipes - look else data.recipes + (look to r)))
+    }
 
     /** Level [name]'s held runes and where each is held. */
     fun runes(name: String): Map<String, Double> = data.runes[name] ?: emptyMap()
