@@ -233,6 +233,7 @@ class GameScreenshotTest {
             while (b.cycles.cycle == null) b.step()
             repeat(b.cycles.cycle!!.length / 2 + 1) { b.step() }
             b.playing = false
+            repeat(6) { b.advance(0f) }   // the readouts follow the frame clock
         }
         save("screen-counting")
     }
