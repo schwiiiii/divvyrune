@@ -167,7 +167,18 @@ class BoardRenderer(
         // the machine's box, or the start cell while there's no machine: inputs sit around it
         val b = com.schwii.divvyrune.engine.portBox(s.tiles)
         if (!bare) painter.machineBox(c, s.ox + b.x0 * s.z, s.oy + b.y0 * s.z, s.ox + (b.x1 + 1) * s.z, s.oy + (b.y1 + 1) * s.z, s.z)
-        paintBuild(c, painter, lay(), s.outdated, label = { if (bare) "" else s.labelOf(it) }, dimmed = lifted ?: emptySet())
+        // bare (the icon): no input nodes; every input and way out runs straight on off the canvas instead
+        val inputs = if (bare) nodes.filter { it.kind == Kind.SRC && it.frame == Frame.BOARD }.map { it.cell }.toSet() else emptySet()
+        paintBuild(c, painter, lay(), s.outdated, skip = inputs, label = { if (bare) "" else s.labelOf(it) }, dimmed = lifted ?: emptySet())
+        if (bare) {
+            val half = s.z * 0.5f; val far = (w + h).toFloat()
+            fun runOff(cell: Cell, side: Int, away: Int) {
+                val x = s.screenX(cell.x) + DX[side] * half; val y = s.screenY(cell.y) + DY[side] * half
+                painter.connector(c, floatArrayOf(x, y, x + DX[away] * far, y + DY[away] * far), s.z)
+            }
+            for (n in nodes) if (n.cell in inputs) runOff(n.cell, n.tile.out, (n.tile.out + 2) % 4)   // from where it meets the build
+            for (p in s.graph.ports) if (!p.isInput) runOff(nodes[p.piece].cell, p.side, p.side)
+        }
         // ways out: a dotted line to the edge of the box, and a tag past it with what leaves there, red until it's right
         if (!bare) for (p in s.graph.ports) if (!p.isInput) {
             val from = nodes[p.piece].cell

@@ -59,7 +59,7 @@ class StoreAssets {
      */
     private val logo = "..,IB,../..,CB7,BL/BR,X,SL5/SR6,ST6,TR"
 
-    /** The logo build on the board as the game draws it, [cell] pixels a cell, its bridge at the centre of [w] × [h], marbles rolling. */
+    /** The logo build's bare lines, [cell] pixels a cell, its bridge at the centre of [w] × [h], inputs and ways out running off the edges. */
     private fun board(w: Int, h: Int, cell: Float, dx: Float = 0f): Bitmap {
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val level = com.schwii.divvyrune.engine.Level("logo", 2, listOf(null, null))
@@ -98,13 +98,17 @@ class StoreAssets {
 
     @Test fun featureGraphic() {
         val w = 1024; val h = 500
-        val bmp = board(w, h, 70f, dx = -230f)
-        Look.wire = true
-        val c = Canvas(bmp)
         val title = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = Fonts.label; Fonts.labelVariation?.let { fontVariationSettings = it }
-            color = Palette.ink; textSize = 84f; textAlign = Paint.Align.RIGHT
+            textSize = 84f; textAlign = Paint.Align.RIGHT
         }
+        // the logo's lines run off the top, bottom and left, and stop short of the name on the right
+        val strip = (w - 48f - title.measureText("Divvyrune") - 40f).toInt()
+        val bmp = table(w).let { Bitmap.createBitmap(it, 0, 0, w, h) }
+        val c = Canvas(bmp)
+        c.drawBitmap(board(strip, h, 70f, dx = 282f - strip / 2f), 0f, 0f, null)
+        Look.wire = true
+        title.color = Palette.ink
         c.drawText("Divvyrune", w - 48f, h / 2f + 30f, title)   // just the name, level with the logo's middle
         Look.wire = false
         bmp.saveTo(File(store, "featureGraphic.png"))
