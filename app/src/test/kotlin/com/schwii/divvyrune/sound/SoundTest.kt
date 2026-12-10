@@ -385,6 +385,28 @@ class SoundTest {
         }
     }
 
+    @Test fun `a marble passing a block knocks once per block beside the cell it enters, and the block pulses`() {
+        // the line passes one block below (1,0) and two blocks around (3,0): one above, one below
+        val level = Level("blocks", listOf(com.schwii.divvyrune.engine.Frac(1, 1)), listOf(null))
+        val code = ".. .. .. K ..\nIR LR LR LR LR\n.. K .. K .."
+        fun knocks(on: Boolean): List<Flash> {
+            val run = Run(code, level)
+            run.score.recipe = Recipe(buildUp = false, parts = Recipe.PARTS + (Role.BLOCK to Recipe.PARTS.getValue(Role.BLOCK).copy(on = on)))
+            return (1..30).flatMap { run.tick(false); run.score.flashes.filter { it.role == Role.BLOCK } }
+        }
+        assertTrue("off by default", knocks(false).isEmpty())
+        assertEquals(listOf(Visual.PULSE), Recipe.PARTS.getValue(Role.BLOCK).shows)
+        val run = Run(code, level)
+        val blocks = run.graph.nodes.indices.filter { run.graph.nodes[it].kind == com.schwii.divvyrune.engine.Kind.BLOCK }.toSet()
+        val heard = knocks(true)
+        assertTrue(heard.isNotEmpty())
+        // the pulse goes to the blocks themselves, and every block is passed
+        assertEquals(blocks, heard.filter { it.marble < 0 }.map { it.node }.toSet())
+        // per marble: three knocks (one at the first block, two between the pair)
+        val perMarble = heard.filter { it.marble >= 0 }.groupingBy { it.marble }.eachCount()
+        assertTrue("$perMarble", perMarble.values.count { it == 3 } >= 10)
+    }
+
     @Test fun `entering and leaving splitters, convergers, bridges and machines each sound when on`() {
         val more = listOf(Role.SPLIT_IN, Role.JOIN_OUT, Role.BRIDGE_IN, Role.BRIDGE_OUT, Role.MACHINE_IN, Role.MACHINE_OUT)
         val heard = HashMap<Role, Int>()

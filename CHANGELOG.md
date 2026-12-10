@@ -33,6 +33,8 @@ First release.
 - The game opens on a home page: the logo build running and playing its music, with Tutorial, Play, Create (your levels and the builder)
   and Settings. Each opens its list of levels; a level's back arrow (or Back) returns to its list, and the list's to
   the home page. The level number's sheet keeps Build as text and deleting a custom level.
+- Sound lab: a Block sound for a marble passing a block (a knock for each block beside the cell it enters, the block
+  pulsing), off by default.
 - Blocks: a new piece that belts go round and nothing leaves past. It counts for neither pieces nor area.
 - A new default sound and look: a wider, echoing mix with a plucked pad and a bell on the loop, glass notes as
   marbles leave, and marbles that speed up after splitters and slow after convergers, coloured by speed, with trails,

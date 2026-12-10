@@ -1,6 +1,9 @@
 package com.schwii.divvyrune.sound
 
+import com.schwii.divvyrune.engine.Cell
 import com.schwii.divvyrune.engine.Cross
+import com.schwii.divvyrune.engine.DX
+import com.schwii.divvyrune.engine.DY
 import com.schwii.divvyrune.engine.Cycle
 import com.schwii.divvyrune.engine.Graph
 import com.schwii.divvyrune.engine.Item
@@ -49,7 +52,8 @@ data class Mix(
  * What sets off a sound. The marbles, each as it crosses the edge between two cells: leaving an input ([APPEAR]),
  * leaving a splitter ([SPLIT], every marble or once a round) or entering one ([SPLIT_IN]), entering a converger
  * ([JOIN], every marble or only from its first input) or leaving one ([JOIN_OUT]), entering or leaving a bridge
- * ([BRIDGE_IN], [BRIDGE_OUT]) or a machine through its sides ([MACHINE_IN], [MACHINE_OUT]), leaving the build
+ * ([BRIDGE_IN], [BRIDGE_OUT]) or a machine through its sides ([MACHINE_IN], [MACHINE_OUT]), entering a cell beside a
+ * block (once for each block it passes, [BLOCK]), leaving the build
  * ([VANISH]), marbles meeting in one cell, a splitter's turn moving on to its next exit,
  * a marble joining a pile already there ([GROW]), a pile dealt apart into different cells ([SCATTER]), a pile moving on
  * together ([CARRY]). The build's own ([marble] false, no pitch source: they play the chord): the chord held under
@@ -58,7 +62,7 @@ data class Mix(
  */
 enum class Role(val marble: Boolean = true) {
     APPEAR, SPLIT, JOIN, VANISH, STACK, FLIP, PAD(false), BLOOM(false), BEAT(false), GROW, SCATTER, CARRY, RIGHT(false), FOUND(false),
-    SPLIT_IN, JOIN_OUT, BRIDGE_IN, BRIDGE_OUT, MACHINE_IN, MACHINE_OUT,
+    SPLIT_IN, JOIN_OUT, BRIDGE_IN, BRIDGE_OUT, MACHINE_IN, MACHINE_OUT, BLOCK,
 }
 
 /** A scale or mode: its steps in semitones from the root. Chords need the seven-note ones. */
@@ -409,10 +413,11 @@ class Chord(val tones: IntArray, val right: Boolean, val label: String)
             Role.BRIDGE_OUT to Part(Inst.BLOCK, 0.2f, 1, 0.15f, PitchFrom.BOARD, on = false),
             Role.MACHINE_IN to Part(Inst.BELL, 0.25f, 0, 0.8f, PitchFrom.MARBLE, on = false),
             Role.MACHINE_OUT to Part(Inst.BELL, 0.25f, 1, 0.8f, PitchFrom.MARBLE, on = false),
+            Role.BLOCK to Part(Inst.BLOCK, 0.2f, 0, 0.15f, PitchFrom.ROOT, on = false, shows = listOf(Visual.PULSE)),
         )
         /** The order roles come in as a build plays. A marble leaving is always heard. */
         val LAYERS = listOf(Role.SPLIT, Role.JOIN, Role.STACK, Role.APPEAR, Role.FLIP, Role.GROW, Role.SCATTER, Role.CARRY,
-            Role.SPLIT_IN, Role.JOIN_OUT, Role.BRIDGE_IN, Role.BRIDGE_OUT, Role.MACHINE_IN, Role.MACHINE_OUT)
+            Role.SPLIT_IN, Role.JOIN_OUT, Role.BRIDGE_IN, Role.BRIDGE_OUT, Role.MACHINE_IN, Role.MACHINE_OUT, Role.BLOCK)
         /** How far DEPTH and HYBRID move a marble, by how many splitters deep its splitter is. */
         val DEPTH_STEPS = intArrayOf(1, 2, 4, 3, 5, 6)
         /** The modes, bright to dark, walked across the levels. */
@@ -489,6 +494,8 @@ class Score(private val random: Random = Random.Default) {
     private var convergers = 0
     private var bridges = 0
     private var ports = 0   // machines' inputs and ways out
+    /** The blocks beside each node's cell (in the same grid: the board's, or one machine's inside). */
+    private var blocksBeside: Array<IntArray> = emptyArray()
 
     /** Whether the build has the pieces that make [role]'s sound. */
     private fun has(role: Role) = when (role) {
@@ -496,6 +503,7 @@ class Score(private val random: Random = Random.Default) {
         Role.JOIN, Role.JOIN_OUT -> convergers > 0
         Role.BRIDGE_IN, Role.BRIDGE_OUT -> bridges > 0
         Role.MACHINE_IN, Role.MACHINE_OUT -> ports > 0
+        Role.BLOCK -> blocksBeside.any { it.isNotEmpty() }
         else -> true
     }
     private var mode = Recipe.MODES[1]
@@ -662,6 +670,7 @@ class Score(private val random: Random = Random.Default) {
                 continue
             }
             tone[c.id] = t
+            for (b in blocksBeside.getOrElse(c.to) { IntArray(0) }) raw += Raw(Role.BLOCK, pitch(Role.BLOCK, t, 0, b), b, c.id, at = at)
             if (to.kind == Kind.SPLIT) raw += Raw(Role.SPLIT_IN, pitch(Role.SPLIT_IN, t, 0, c.to), c.to, c.id, at = at)
             if (to.kind == Kind.MERGE && (recipe.joinEvery || to.pred.indexOf(c.from) == 0)) raw += Raw(Role.JOIN, pitch(Role.JOIN, t, 0, c.to), c.to, c.id, at = at)
             if (to.bridge != null) raw += Raw(Role.BRIDGE_IN, pitch(Role.BRIDGE_IN, t, 0, c.to), c.to, c.id, at = at)
@@ -980,6 +989,12 @@ class Score(private val random: Random = Random.Default) {
         convergers = nodes.count { it.kind == Kind.MERGE }
         bridges = nodes.count { it.bridge != null }
         ports = nodes.count { it.inPort != NONE || it.outPort != NONE }
+        val blockAt = nodes.indices.filter { nodes[it].kind == Kind.BLOCK }.associateBy { nodes[it].frame to nodes[it].local }
+        blocksBeside = Array(nodes.size) { i ->
+            val n = nodes[i]
+            if (n.kind == Kind.BLOCK || n.kind == Kind.OUT) IntArray(0)
+            else (0..3).mapNotNull { d -> blockAt[n.frame to Cell(n.local.x + DX[d], n.local.y + DY[d])] }.toIntArray()
+        }
         val nI = level.inputs.size
         val nO = level.out.size
         val len = cycle?.length ?: 0
