@@ -118,6 +118,8 @@ fun GameScreen(game: Game, modifier: Modifier = Modifier, animate: Boolean = tru
         dragIcon?.let { (img, at) ->
             Image(img, null, Modifier.size(56.dp).offset { IntOffset((at.x - 28.dp.toPx()).roundToInt(), (at.y - 70.dp.toPx()).roundToInt()) })
         }
+        // Back leaves the level for its list (an open sheet takes Back first)
+        androidx.activity.compose.BackHandler { game.back() }
         SheetHost(game)
     }
     }

@@ -79,3 +79,7 @@ fun DrawScope.gearIcon(c: Color) {
     drawCircle(c, 6.5f, Offset(12f, 12f), style = Stroke(2.4f))
     drawCircle(c, 2.2f, Offset(12f, 12f), style = Stroke(2f))
 }
+
+/** Back: an arrow pointing left. */
+fun DrawScope.backIcon(c: Color) =
+    drawPath(Path().apply { moveTo(11f, 5f); lineTo(4f, 12f); lineTo(11f, 19f); moveTo(4f, 12f); lineTo(20f, 12f) }, c, style = line(2.4f))

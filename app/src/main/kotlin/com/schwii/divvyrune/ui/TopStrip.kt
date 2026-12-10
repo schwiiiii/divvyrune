@@ -52,7 +52,7 @@ import java.util.Locale
 internal fun f3(x: Double) = String.format(Locale.ROOT, "%.3f", x)
 internal fun twoDigits(i: Int) = String.format(Locale.ROOT, "%02d", i + 1)
 
-/** The strip on top: the level number (it opens the levels), parts and area, then the live readouts. */
+/** The strip on top: back to the level's list, the level number (it opens the level's sheet), parts and area, then the live readouts. */
 @Composable
 fun TopStrip(game: Game) {
     val board = game.board
@@ -67,10 +67,11 @@ fun TopStrip(game: Game) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BackButton { game.back() }
                 // the level's name, then its menu mark; a long name gives way (ellipsized), the mark and Design don't
                 Row(
                     Modifier.weight(1f, fill = false).heightIn(min = 36.dp).clickable { game.showLevels() }.padding(end = 4.dp)
-                        .semantics(mergeDescendants = true) { contentDescription = "Levels" },
+                        .semantics(mergeDescendants = true) { contentDescription = "Level" },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(game.label(game.levelIndex), Modifier.weight(1f, fill = false), style = Body, color = Src, fontWeight = FontWeight.Bold,
@@ -201,5 +202,14 @@ private fun Sparkline(values: List<Float>, target: Float?, top: Float, modifier:
             }
             drawPath(p, Out, style = Stroke(1.5.dp.toPx()))
         }
+    }
+}
+
+/** A 36 dp back arrow. */
+@Composable
+internal fun BackButton(onClick: () -> Unit) {
+    val ink = Ink
+    Canvas(Modifier.size(36.dp).clickable(onClick = onClick).padding(6.dp).semantics { contentDescription = "Back" }) {
+        scale(size.minDimension / 24f, pivot = Offset.Zero) { backIcon(ink) }
     }
 }

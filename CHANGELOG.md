@@ -27,6 +27,12 @@ First release.
   the pieces behave; then a puzzle of its own, any build that works. The puzzle's starting pieces are fixed in place.
   The early lessons show no numbers: every output just needs marbles. New players start on T1; a lesson's build
   never becomes a machine.
+- Four more lessons (T12–T15) with exact targets: shares (a splitter after a splitter, then thirds), loops (a belt
+  back into a converger, then fifths), lining the ways in and out up across the middle so a build can be a machine,
+  and placing your own T14 solve as a machine, which only T15's tray offers.
+- The game opens on a home page: the logo build running, with Tutorial, Play, Create (your levels and the builder)
+  and Settings. Each opens its list of levels; a level's back arrow (or Back) returns to its list, and the list's to
+  the home page. The level number's sheet keeps Build as text and deleting a custom level.
 - Blocks: a new piece that belts go round and nothing leaves past. It counts for neither pieces nor area.
 - A new default sound and look: a wider, echoing mix with a plucked pad and a bell on the loop, glass notes as
   marbles leave, and marbles that speed up after splitters and slow after convergers, coloured by speed, with trails,
