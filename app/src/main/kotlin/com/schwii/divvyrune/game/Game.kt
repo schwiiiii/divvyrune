@@ -61,6 +61,12 @@ sealed interface Sheet {
     data object SoundLab : Sheet
 }
 
+/** The logo build, which runs on the home page; Brett's design, also the icon's. */
+const val LOGO = "..,IB,../..,CB7,BL/BR,X,SL5/SR6,ST6,TR"
+
+/** The level the logo runs as: one input sending a marble every other tick, three ways out. */
+val LOGO_LEVEL = Level("logo", listOf(Frac(1, 2)), listOf(null, null, null))
+
 /** The lists the home page opens: the lessons, the numbered levels, and the player's own levels with the builder. */
 enum class Section(val title: String) { TUTORIAL("Tutorial"), PLAY("Play"), CREATE("Create") }
 
@@ -99,9 +105,15 @@ class Game(
         Section.CREATE -> (firstCustom..builderIndex).toList()
     }
 
-    fun goHome() { sheet = null; screen = Screen.Home }
+    fun goHome() { sheet = null; show(Screen.Home) }
 
-    fun openList(s: Section) { sheet = null; screen = Screen.List(s) }
+    fun openList(s: Section) { sheet = null; show(Screen.List(s)) }
+
+    /** Shows [s]; notes still queued from the board left behind are dropped. */
+    private fun show(s: Screen) {
+        if (s != screen) out?.synth?.drop()
+        screen = s
+    }
 
     /** Back: from a level to its list, from a list to the home page. */
     fun back() {
@@ -191,6 +203,9 @@ class Game(
     }
     val editor = Editor(board, haptic)
 
+    /** The home page's board: the logo build, running and heard as any build is. */
+    val logo = BoardState(LOGO_LEVEL, decodeGrid(LOGO).tiles!!, density)
+
     // ---------- a lesson's demo ----------
 
     /**
@@ -244,10 +259,13 @@ class Game(
         board.onLock = { onLock(it) }
         score.setHolds(saves.runes(level.name))
         score.onHolds = { saves.putRunes(level.name, it) }
-        board.onLiveTick = { tickSound() }
-        // notes worked out ahead no longer fit: forget them; on a pause or a new speed, the sound goes on from the board's tick
-        board.onHalt = { same -> out?.synth?.drop(); if (same) score.follow(board.soundSim) }
-        board.pitchOf = { score.pitchOf(it) }
+        // the level's board and the home page's logo both play through the one score, whichever is showing
+        for (b in listOf(board, logo)) {
+            b.onLiveTick = { tickSound(b) }
+            // notes worked out ahead no longer fit: forget them; on a pause or a new speed, the sound goes on from the board's tick
+            b.onHalt = { same -> out?.synth?.drop(); if (same) score.follow(b.soundSim) }
+            b.pitchOf = { score.pitchOf(it) }
+        }
     }
 
     // ---------- the sound lab ----------
@@ -328,8 +346,7 @@ class Game(
 
     private fun applyRecipe() {
         score.recipe = recipe
-        board.recipe = recipe
-        board.ticksPerSecond = recipe.tempo
+        for (b in listOf(board, logo)) { b.recipe = recipe; b.ticksPerSecond = recipe.tempo }
         out?.synth?.tune(recipe)
     }
 
@@ -369,22 +386,22 @@ class Game(
      * still sound at its exact moment, however close together; flashes wait for the board to show their tick.
      * Stepping while paused works out just the tick shown (its notes as late as the output lags, spaced as they are).
      */
-    private fun tickSound() {
-        val tickS = 1f / (board.ticksPerSecond * board.speed)
-        val heard = soundOn && board.speed <= 2f
+    private fun tickSound(b: BoardState) {
+        val tickS = 1f / (b.ticksPerSecond * b.speed)
+        val heard = soundOn && b.speed <= 2f
         val synth = out?.synth
         val lag = synth?.let { max(0f, it.outputDelay + it.extraDelay) } ?: 0f
-        val ahead = if (board.playing) kotlin.math.ceil((lag + SOUND_MARGIN) / tickS).toInt().coerceIn(1, 64) else 0
-        while (board.soundSim.tick < board.sim.tick + ahead) {
-            board.stepSound()
-            val k = board.soundSim.tick
-            val notes = score.tick(board.soundSim, board.graph, board.level, board.soundCycles.cycle, maxOf(1, levelIndex - firstLevel + 1), LEVELS.size,
-                { pretend ?: board.rightAt(it, k) }, pretend != null || board.lockedAt(k),
-                tickS, ahead = (k - board.sim.tick) * tickS - board.lateSeconds)
-            if (heard) board.flashAt(k, score.flashes)   // only what's heard flashes
+        val ahead = if (b.playing) kotlin.math.ceil((lag + SOUND_MARGIN) / tickS).toInt().coerceIn(1, 64) else 0
+        while (b.soundSim.tick < b.sim.tick + ahead) {
+            b.stepSound()
+            val k = b.soundSim.tick
+            val notes = score.tick(b.soundSim, b.graph, b.level, b.soundCycles.cycle, if (b === logo) 1 else maxOf(1, levelIndex - firstLevel + 1), LEVELS.size,
+                { pretend ?: b.rightAt(it, k) }, pretend != null || b.lockedAt(k),
+                tickS, ahead = (k - b.sim.tick) * tickS - b.lateSeconds)
+            if (heard) b.flashAt(k, score.flashes)   // only what's heard flashes
             if (synth != null) { if (heard) synth.play(notes, score.mix) else synth.steer(score.mix) }
         }
-        board.warbleTo(if (heard) score.mix.flange / recipe.flangeMax.coerceAtLeast(0.01f) else 0f, score.mix.flangeRate)   // and only a heard warble ripples
+        b.warbleTo(if (heard) score.mix.flange / recipe.flangeMax.coerceAtLeast(0.01f) else 0f, score.mix.flangeRate)   // and only a heard warble ripples
     }
 
     /** Whether the game plays its sound; saved. */
@@ -405,7 +422,7 @@ class Game(
     fun saved(i: Int) = saves.level(levelAt(i).name)
 
     fun loadLevel(i: Int) {
-        screen = Screen.Level
+        show(Screen.Level)
         levelIndex = i
         saves.cur = levelAt(i).name
         sheet = null

@@ -21,31 +21,22 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.schwii.divvyrune.board.Board
-import com.schwii.divvyrune.board.BoardState
-import com.schwii.divvyrune.engine.Frac
-import com.schwii.divvyrune.engine.Level
-import com.schwii.divvyrune.engine.decodeGrid
 import com.schwii.divvyrune.game.Game
 import com.schwii.divvyrune.game.Screen
 import com.schwii.divvyrune.game.Section
 import com.schwii.divvyrune.wood.Fonts
-
-/** The logo build: the input joins a loop, crosses the bridge and splits, one branch winding back into the join. */
-const val LOGO = "..,IB,../..,CB7,BL/BR,X,SL5/SR6,ST6,TR"
 
 /** The whole app: the home page, a list, or a level, as the game says. */
 @Composable
@@ -57,14 +48,11 @@ fun App(game: Game, animate: Boolean = true) {
     }
 }
 
-/** The home page: the logo build running, the name, then Tutorial, Play, Create and Settings. */
+/** The home page: the logo build running (and heard, as any build is), the name, then Tutorial, Play, Create and Settings. */
 @Composable
 fun HomeScreen(game: Game, animate: Boolean = true) {
     Fonts.load(LocalContext.current)
-    val density = LocalDensity.current.density
-    val logo = remember(density) {
-        BoardState(Level("logo", listOf(Frac(1, 2)), listOf(null, null, null)), decodeGrid(LOGO).tiles!!, density)
-    }
+    val logo = game.logo
     CompositionLocalProvider(LocalTextStyle provides Body) {
         Box(Modifier.fillMaxSize().background(Page)) {
             Column(

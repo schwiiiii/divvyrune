@@ -30,7 +30,7 @@ First release.
 - Four more lessons (T12–T15) with exact targets: shares (a splitter after a splitter, then thirds), loops (a belt
   back into a converger, then fifths), lining the ways in and out up across the middle so a build can be a machine,
   and placing your own T14 solve as a machine, which only T15's tray offers.
-- The game opens on a home page: the logo build running, with Tutorial, Play, Create (your levels and the builder)
+- The game opens on a home page: the logo build running and playing its music, with Tutorial, Play, Create (your levels and the builder)
   and Settings. Each opens its list of levels; a level's back arrow (or Back) returns to its list, and the list's to
   the home page. The level number's sheet keeps Build as text and deleting a custom level.
 - Blocks: a new piece that belts go round and nothing leaves past. It counts for neither pieces nor area.

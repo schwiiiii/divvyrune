@@ -493,6 +493,11 @@ class GameTest {
         g.back(); assertEquals(Screen.Home, g.screen)
         g.loadLevel(0); g.back(); assertEquals(Screen.List(Section.TUTORIAL), g.screen)
         g.openBuilder(); g.back(); assertEquals(Screen.List(Section.CREATE), g.screen)
+        // the logo on the home page plays through the score, as a level's build does
+        g.goHome()
+        repeat(20) { g.logo.advance(100f) }
+        assertTrue(g.logo.sim.tick > 0)
+        assertTrue("the sound works ahead of the logo", g.logo.soundSim.tick >= g.logo.sim.tick)
         // without home, the game opens on the level last played
         assertEquals(Screen.Level, Game(Saves(MemoryStore())).screen)
     }
