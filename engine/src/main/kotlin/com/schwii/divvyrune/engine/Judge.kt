@@ -62,21 +62,23 @@ fun judge(g: Graph, level: Level, sol: Solution, w0: Snapshot? = null, w1: Snaps
     level.out.forEachIndexed { id, tg ->
         val i = assigned[id]
         if (i < 0) {
-            if (tg != null) reasons += "Output ${LETTERS[id]} has no belt leaving the build. Lead one out to a free side."
+            if (tg != null || level.anyRate) reasons += "Output ${LETTERS[id]} has no belt leaving the build. Lead one out to a free side."
             return@forEachIndexed
         }
         val exact = sol.flow[i]
         val target = tg?.q
         val measured = if (window > 0) (w1!!.sunk[i] - w0!!.sunk[i]).toDouble() / window else Double.NaN
-        val exactOk = target == null || exact == target
+        val exactOk = if (level.anyRate) exact > Q.ZERO else target == null || exact == target
         val measOk = target == null || abs(measured - target.toDouble()) <= tolerance
         rows += Row(id, exact, target, measured, exactOk && measOk)
-        if (target != null && !exactOk) reasons += "Output ${LETTERS[id]} gets $exact per tick. It needs $target."
+        if (!exactOk && level.anyRate) reasons += "Output ${LETTERS[id]} gets no marbles."
+        else if (target != null && !exactOk) reasons += "Output ${LETTERS[id]} gets $exact per tick. It needs $target."
         else if (target != null && !measOk) reasons += "Output ${LETTERS[id]} measured ${f3(measured)} against $target."
     }
     val rest = g.exits.count { it !in assigned }
-    if (rest > 1) reasons += "$rest belts leave the build with what no output needs. Join them with a converger: the rest leaves on one side."
-    if (!level.lesson && n.filter { it.kind != Kind.SRC && it.kind != Kind.OUT }.map { it.cell }.distinct().size == 1) reasons += "A machine needs at least two pieces."
+    if (level.anyRate && rest > 0) reasons += "${g.exits.size} belts leave the build; this one takes ${level.out.size}. Close the other ${if (rest == 1) "way" else "ways"} out."
+    else if (rest > 1) reasons += "$rest belts leave the build with what no output needs. Join them with a converger: the rest leaves on one side."
+    if (!level.lesson && n.filter { it.kind != Kind.SRC && it.kind != Kind.OUT && it.kind != Kind.BLOCK }.map { it.cell }.distinct().size == 1) reasons += "A machine needs at least two pieces."
     return Verdict(reasons.isEmpty(), reasons, rows)
 }
 
@@ -109,19 +111,20 @@ fun judgeCount(g: Graph, level: Level, sol: Solution, left: IntArray?): Verdict 
     level.out.forEachIndexed { id, tg ->
         val i = assigned[id]
         if (i < 0) {
-            if (tg != null) reasons += "Output ${LETTERS[id]} has no belt leaving the build. Lead one out to a free side."
+            if (tg != null || level.anyRate) reasons += "Output ${LETTERS[id]} has no belt leaving the build. Lead one out to a free side."
             return@forEachIndexed
         }
         val got = ratio[i] ?: Q.ZERO
         val want = tg?.q?.div(total)
-        val ok = want == null || got == want
+        val ok = if (level.anyRate) got > Q.ZERO else want == null || got == want
         rows += Row(id, got, want, got.toDouble(), ok)
-        if (!ok) reasons += "Output ${LETTERS[id]} gets $got of the marbles. It needs $want."
+        if (!ok) reasons += if (level.anyRate) "Output ${LETTERS[id]} gets no marbles." else "Output ${LETTERS[id]} gets $got of the marbles. It needs $want."
     }
     if (left == null && g.exits.fold(Q.ZERO) { a, e -> a + sol.flow[e] } != total) reasons += "Marbles pile up inside the build: some never leave."
     val rest = g.exits.count { it !in assigned }
-    if (rest > 1) reasons += "$rest belts leave the build with what no output needs. Join them with a converger: the rest leaves on one side."
-    if (!level.lesson && g.nodes.filter { it.kind != Kind.SRC && it.kind != Kind.OUT }.map { it.cell }.distinct().size == 1) reasons += "A machine needs at least two pieces."
+    if (level.anyRate && rest > 0) reasons += "${g.exits.size} belts leave the build; this one takes ${level.out.size}. Close the other ${if (rest == 1) "way" else "ways"} out."
+    else if (rest > 1) reasons += "$rest belts leave the build with what no output needs. Join them with a converger: the rest leaves on one side."
+    if (!level.lesson && g.nodes.filter { it.kind != Kind.SRC && it.kind != Kind.OUT && it.kind != Kind.BLOCK }.map { it.cell }.distinct().size == 1) reasons += "A machine needs at least two pieces."
     return Verdict(reasons.isEmpty(), reasons, rows)
 }
 

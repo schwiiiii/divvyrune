@@ -184,6 +184,7 @@ open class Painter(private val labelFace: Typeface = Fonts.label, private val la
         val mech = t.kind == Kind.SPLIT || t.kind == Kind.MERGE
         val stain = when (t.kind) { Kind.SRC -> Palette.stainSrc; Kind.OUT -> Palette.stainOut; else -> null }
         // on the board each piece is its own block; inside a machine its channels are carved into the machine's slab
+        if (t.kind == Kind.BLOCK) { obstacle(c, x, y, z, seed, slab); return }
         if (!slab) blockBody(c, x, y, z, if (mech) Woods.walnut else Woods.maple, seed, stain)
         val p = Path()
         c.withClip(x - z / 2, y - z / 2, x + z / 2, y + z / 2) {   // channels run on past the edge, cut at the block
@@ -210,7 +211,7 @@ open class Painter(private val labelFace: Typeface = Fonts.label, private val la
                 hollow(c, x, y, z * 0.23f, true)
                 if (label != null) burnText(c, label, x, y - z * 0.35f, z * 0.14f * labelScale, z * 0.84f)
             }
-            Kind.MACHINE -> Unit   // drawn by [machine], with its build inside
+            Kind.MACHINE, Kind.BLOCK -> Unit   // drawn by [machine] / [obstacle]
             Kind.BRIDGE -> {
                 // the across lane is carved into the block; the other runs over it on a raised plank
                 routePath(p, x, y, z, opp(t.out), t.out); carve(c, z, p, false)
@@ -224,6 +225,31 @@ open class Painter(private val labelFace: Typeface = Fonts.label, private val la
                 val q = Path(); routePath(q, x, y, z, opp(t.inSide), t.inSide); carve(c, z * 0.8f, q, false)
             }
         }
+        }
+    }
+
+    /**
+     * A block: a walnut end-grain block with no channel, its growth rings showing, raised a little above the rest. Inside
+     * a machine, a dark square on the slab.
+     */
+    private fun obstacle(c: Canvas, x: Float, y: Float, z: Float, seed: Int, slab: Boolean) {
+        if (slab) { fill.color = rgba(84, 56, 36, 0.85); rect.set(x - z * 0.42f, y - z * 0.42f, x + z * 0.42f, y + z * 0.42f); c.drawRect(rect, fill); return }
+        blockBody(c, x, y, z, Woods.walnut, seed, rgba(70, 44, 26, 1.0))
+        val rr = rand(seed * 31 + 7)
+        val cx = x + z * (rr().toFloat() - 0.5f) * 0.5f; val cy = y + z * (rr().toFloat() - 0.5f) * 0.5f
+        c.withClip(x - z / 2, y - z / 2, x + z / 2, y + z / 2) {
+            stroke.pathEffect = null; stroke.strokeWidth = max(1f, z * 0.018f)
+            var r = z * (0.06f + 0.04f * rr().toFloat())
+            var k = 0
+            while (r < z * 1.1f) {
+                stroke.color = if (k++ % 2 == 0) rgba(30, 17, 8, 0.32) else rgba(150, 110, 78, 0.22)
+                c.drawCircle(cx, cy, r, stroke)
+                r += z * (0.07f + 0.05f * rr().toFloat())
+            }
+            // a check (a split in the grain) from the pith outward
+            stroke.color = rgba(24, 13, 6, 0.5); stroke.strokeWidth = max(1f, z * 0.025f)
+            val a = rr() * 2 * Math.PI
+            c.drawLine(cx, cy, cx + (Math.cos(a) * z * 0.38).toFloat(), cy + (Math.sin(a) * z * 0.38).toFloat(), stroke)
         }
     }
 

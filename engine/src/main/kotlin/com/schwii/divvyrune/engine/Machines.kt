@@ -54,7 +54,7 @@ fun machinesUsed(tiles: Map<Cell, Tile>, lib: MachineLib, seen: MutableSet<Strin
 fun machinePieces(hash: String, lib: MachineLib, stack: Set<String> = emptySet()): Int {
     if (hash in stack) return 1
     val t = lib.tiles(hash) ?: return 1
-    return t.values.sumOf { if (it.kind == Kind.SRC) 0 else if (it.kind == Kind.MACHINE && it.ref != null) machinePieces(it.ref, lib, stack + hash) else 1 }
+    return t.values.sumOf { if (it.kind == Kind.SRC || it.kind == Kind.BLOCK) 0 else if (it.kind == Kind.MACHINE && it.ref != null) machinePieces(it.ref, lib, stack + hash) else 1 }
 }
 
 /**

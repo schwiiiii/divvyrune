@@ -22,7 +22,7 @@ fun dirTo(a: Cell, b: Cell) = when {
 }
 
 /** [OUT] is never placed: it marks a way out of the build in the graph (see [Port]). */
-enum class Kind { BELT, SPLIT, MERGE, SRC, OUT, BRIDGE, MACHINE }
+enum class Kind { BELT, SPLIT, MERGE, SRC, OUT, BRIDGE, MACHINE, BLOCK }
 
 /**
  * One placed block.
@@ -35,6 +35,8 @@ enum class Kind { BELT, SPLIT, MERGE, SRC, OUT, BRIDGE, MACHINE }
  * - bridge: two belts crossing without meeting: the across lane runs out of [out] (right or left), the up-and-down
  *   lane out of [inSide] (bottom or top)
  * - machine: a solved build placed as one piece, named [ref] (see [MachineLib]), turned [out] quarter turns clockwise
+ * - block: an obstacle. Marbles never enter it, belts go round it, and a way out can't pass it; it isn't part of the
+ *   machine (no piece, no area)
  * [closed] holds a splitter's or converger's closed sides, one bit per side (1 shl side): nothing joins them and
  * nothing leaves through them. Every side starts open.
  */
@@ -186,6 +188,7 @@ fun turnPiece(t: Tile): Tile = when (t.kind) {
     Kind.SRC -> t.copy(out = (t.out + 1) % 4)
     Kind.BRIDGE -> rotBridge(t)
     Kind.MACHINE -> t.copy(out = (t.out + 1) % 4)
+    Kind.BLOCK -> t
 }
 
 /** A splitter or converger lands on an empty square, or on a belt whose direction it takes over. */
@@ -241,8 +244,8 @@ fun eraseRetrace(tiles: Tiles, path: List<Cell>) {
     }
 }
 
-/** The rectangle around the machine: every piece but the inputs, which sit outside it. */
-fun machineBox(tiles: Map<Cell, Tile>): Box? = boxOf(tiles.filterValues { it.kind != Kind.SRC }.keys)
+/** The rectangle around the machine: every piece but the inputs, which sit outside it, and blocks. */
+fun machineBox(tiles: Map<Cell, Tile>): Box? = boxOf(tiles.filterValues { it.kind != Kind.SRC && it.kind != Kind.BLOCK }.keys)
 
 /**
  * A drag from a splitter straight out to the edge of the build, over nothing but empty cells, stopping on the first
@@ -297,4 +300,31 @@ fun settleInputs(tiles: Tiles) {
         if (tiles[to]?.kind == Kind.SRC) continue   // another input already waits there; both are flagged
         tiles.remove(c); tiles[to] = t
     }
+}
+
+/**
+ * A bridge one of whose lanes joins nothing at either end goes back to being a belt along its other lane: a crossing
+ * only stays while both lines use it. Machines next to a bridge count as joined.
+ */
+fun tidyBridges(tiles: Tiles) {
+    fun joins(c: Cell, out: Int): Boolean {
+        val ahead = tiles[c.step(out)]; val behind = tiles[c.step(opp(out))]
+        return ahead?.kind == Kind.MACHINE || behind?.kind == Kind.MACHINE || accepts(ahead, opp(out)) || sends(behind, out)
+    }
+    for ((c, t) in tiles.entries.toList()) {
+        if (t.kind != Kind.BRIDGE) continue
+        val across = joins(c, t.out); val upDown = joins(c, t.inSide)
+        if (across == upDown) continue
+        val keep = if (across) t.out else t.inSide
+        tiles[c] = Tile(Kind.BELT, from = opp(keep), out = keep)
+    }
+}
+
+/**
+ * Do [tiles] still hold every pinned piece where it was ([pinned]: a lesson's fixed pieces)? A pinned straight belt
+ * may become one lane of a bridge.
+ */
+fun keepsPinned(tiles: Map<Cell, Tile>, pinned: Map<Cell, Tile>): Boolean = pinned.all { (c, p) ->
+    val t = tiles[c]
+    t == p || (t?.kind == Kind.BRIDGE && p.kind == Kind.BELT && p in bridgeLanes(t))
 }

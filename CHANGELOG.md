@@ -21,9 +21,13 @@ First release.
   marble's notes can bend with its speed, pile, path, input or its own value. Chords take their own colour while the
   build settles, while it's counted, and once it locks right or wrong.
 
-- Six lessons come first (T1–T6): drawing a belt, dropping a splitter, turning it, closing a side, joining with a
-  converger and crossing with a bridge. A finger shows where to drag and the piece it makes shows faint on the board.
-  New players start on T1; a lesson's build never becomes a machine.
+- Eleven lessons come first (T1–T11): finishing a belt, drawing a long one round blocks, bridging, turning a group,
+  then placing, turning and closing splitters and convergers, and one line in or out per side. Each opens on a demo
+  to click through (back, next, skip; it comes back every time), where a finger makes the move and a line says how
+  the pieces behave; then a puzzle of its own, any build that works. The puzzle's starting pieces are fixed in place.
+  The early lessons show no numbers: every output just needs marbles. New players start on T1; a lesson's build
+  never becomes a machine.
+- Blocks: a new piece that belts go round and nothing leaves past. It counts for neither pieces nor area.
 - A new default sound and look: a wider, echoing mix with a plucked pad and a bell on the loop, glass notes as
   marbles leave, and marbles that speed up after splitters and slow after convergers, coloured by speed, with trails,
   piles as drops and bursts sized by speed.
@@ -37,7 +41,8 @@ First release.
 - An empty board shows a dashed start cell: an input dropped beside it faces into it, ready for the first piece.
 - Splitters and convergers can close sides: drag along a join or belt again to undo it, and drag a splitter's side
   out to the edge to open or close it.
-- Bridges: draw a belt straight across another and they cross without meeting.
+- Bridges: draw a belt straight across another and they cross without meeting. A bridge left with one line goes back
+  to being a belt; there's no bridge in the tray any more.
 - Sound: your build plays itself as it runs. Each level has its own key, and each way out its own chord: the build
   plays one chord per loop, a way out that isn't right yet hangs unresolved, and once every way out is right the
   build resolves. Short loops hold each chord for a few passes, and now and then a round adds one more chord.

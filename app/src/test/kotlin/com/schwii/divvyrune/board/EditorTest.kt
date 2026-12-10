@@ -59,8 +59,9 @@ class EditorTest {
         drag(0, 0, 0, 3)   // belts down from the splitter
         assertTrue(drop(Kind.MERGE, 0, 1))
         assertEquals(Tile(Kind.MERGE, out = 1), at(0, 1))
-        assertTrue(drop(Kind.BRIDGE, 0, 2))
-        assertEquals("a bridge keeps the belt's way as one lane", Tile(Kind.BRIDGE, out = 0, inSide = 1), at(0, 2))
+        assertFalse("a block only lands on an empty square", drop(Kind.BLOCK, 0, 2))
+        assertTrue(drop(Kind.BLOCK, 2, 2))
+        assertEquals(Tile(Kind.BLOCK), at(2, 2))
     }
 
     @Test fun `tap selects a piece and shows its numbers, tapping the table deselects`() {

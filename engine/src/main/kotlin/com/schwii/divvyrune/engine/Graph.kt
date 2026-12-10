@@ -101,6 +101,7 @@ fun buildGraph(tiles: Map<Cell, Tile>, level: Level, lib: MachineLib = MachineLi
                 if (why != null) { nodes.subList(base, nodes.size).clear(); links.removeAll { it.first >= base }; nodes += Node(c, t, machine = t); machineErr[base] = why }
                 else machineIn[c] = (base until nodes.size).filter { nodes[it].inPort != NONE }.associateBy { nodes[it].inPort }
             }
+            // a block is a node nothing joins: drawn like the rest, it carries no marbles
             else -> nodes += Node(c, t)
         }
     }
@@ -119,12 +120,15 @@ fun buildGraph(tiles: Map<Cell, Tile>, level: Level, lib: MachineLib = MachineLi
     for ((i, why) in machineErr) nodes[i].errs += why
     val ports = g.ports as MutableList<Port>
 
-    /** The empty cells from [from] (excluded) to the edge of the box in direction [d], or null when something is in the way. */
+    /**
+     * The empty cells from [from] (excluded) to the edge of the box in direction [d], or null when something is in the
+     * way: a piece on the line, or a block just past the edge.
+     */
     fun clearLine(from: Cell, d: Int): List<Cell>? {
         val line = mutableListOf<Cell>()
         var c = from.step(d)
         while (box != null && c in box) { if (c in tiles) return null; line += c; c = c.step(d) }
-        return line
+        return if (tiles[c]?.kind == Kind.BLOCK) null else line
     }
     fun pastEdge(from: Cell, d: Int): Cell { var c = from.step(d); while (box != null && c in box) c = c.step(d); return c }
 
@@ -151,6 +155,7 @@ fun buildGraph(tiles: Map<Cell, Tile>, level: Level, lib: MachineLib = MachineLi
                 Kind.OUT -> "$what runs into the way out."
                 Kind.BRIDGE -> "$what runs into a bridge."
                 Kind.MACHINE -> "$what runs into a machine where it has no input."
+                Kind.BLOCK -> "$what runs into a block."
             }
         }
     }
@@ -167,6 +172,7 @@ fun buildGraph(tiles: Map<Cell, Tile>, level: Level, lib: MachineLib = MachineLi
         when {
             j == null && box == null -> Unit   // nothing built yet: nothing to complain about
             box != null && n.cell in box -> n.errs += "This input is inside the build. Move it out beside the edge."
+            tiles[c]?.kind == Kind.BLOCK && box != null && (c in box || n.cell.step(d) == c) -> n.errs += "A block stands in this input's way."
             j == null && box != null && n.cell.step(d) !in box && reaches() -> n.errs += "This input doesn't touch the build. Move it up to the edge."
             j == null -> n.errs += "This input has nothing in its ${if (d % 2 == 0) "row" else "column"} to feed. Move it, or build in its way."
             !accepts(nodes[j].tile, opp(d)) -> n.errs += "The first piece in this input's way doesn't take marbles from this side."
@@ -204,7 +210,7 @@ fun buildGraph(tiles: Map<Cell, Tile>, level: Level, lib: MachineLib = MachineLi
                 if (s == 3 && level.no3) n.errs += "3-way splits are off in this level."
             }
             Kind.MERGE -> if (p == 0) n.errs += "Nothing feeds this converger."
-            Kind.SRC, Kind.OUT, Kind.BRIDGE, Kind.MACHINE -> Unit
+            Kind.SRC, Kind.OUT, Kind.BRIDGE, Kind.MACHINE, Kind.BLOCK -> Unit
         }
     }
     return g

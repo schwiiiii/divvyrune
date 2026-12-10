@@ -7,7 +7,7 @@ package com.schwii.divvyrune.engine
  * is the next side clockwise, then the opposite side, then the one before. 1 is open: ST3 takes in at the top and
  * sends out right and down, its left side closed; ST7 has every side open, and so has a plain ST.
  * a belt is two sides: fed from, feeding · X is a bridge, its lanes' directions taken from what joins it · ".." is an
- * empty cell. Sides: T R B L.
+ * empty cell · K is a block. Sides: T R B L.
  * Inputs sit just outside the machine, in the row or column they feed; a code that puts one elsewhere moves it there.
  * One-line form: commas between cells, "/" between rows.
  * Codes from before outputs were the build's sides may hold O (bypass) and F (final output) cells: they read as empty,
@@ -42,6 +42,7 @@ private fun gridRows(tiles: Map<Cell, Tile>): List<List<String>> {
                 Kind.OUT -> ".."
                 Kind.BRIDGE -> "X"
                 Kind.MACHINE -> "#${t.ref}.${t.out}"
+                Kind.BLOCK -> "K"
             }
         }
     }
@@ -101,6 +102,7 @@ fun decodeGrid(text: String, settle: Boolean = true): Decoded {
             val where = "Row ${y + 1}, cell ${x + 1}"
             if (c == "..") continue
             if (c == "X") { bridges += at; continue }
+            if (c == "K") { tiles[at] = Tile(Kind.BLOCK); continue }
             MACHINE_CODE.find(c)?.let { m -> tiles[at] = Tile(Kind.MACHINE, ref = m.groupValues[1].lowercase(), out = m.groupValues[2].toInt()); continue }
             val belt = BELT_CODE.find(c)
             val piece = PIECE_CODE.find(c)

@@ -324,9 +324,9 @@ class GameTest {
         assertEquals("input 2 left the board", 1, g.board.tiles.values.count { it.kind == Kind.SRC })
     }
 
-    @Test fun `the tray holds splitters, convergers, bridges and the inputs, no outputs`() {
+    @Test fun `the tray holds splitters, convergers, blocks and the inputs, but no bridges, which are drawn`() {
         val g = play()
-        assertEquals(listOf(Kind.SPLIT, Kind.MERGE, Kind.BRIDGE, Kind.MACHINE, Kind.SRC), g.editor.trayItems().map { it.kind })
+        assertEquals(listOf(Kind.SPLIT, Kind.MERGE, Kind.BLOCK, Kind.MACHINE, Kind.SRC), g.editor.trayItems().map { it.kind })
     }
 
     @Test fun `a solve becomes a machine another level can place and solve with`() {
@@ -407,44 +407,74 @@ class GameTest {
         assertEquals("custom-1", Saves(store).machine(b)!!.level)
     }
 
-    @Test fun `each lesson is done by its guide's moves, and its solve is no machine`() {
+    @Test fun `each lesson opens on its demo, steps through it, and its puzzle is solved by its solution's moves`() {
         val store = MemoryStore()
         val g = Game(Saves(store))
         assertEquals("a new player starts at the first lesson", "T1", g.label(g.levelIndex))
+        assertEquals(0, g.demo)
         for ((i, lesson) in com.schwii.divvyrune.engine.LESSONS.withIndex()) {
             g.loadLevel(i)
             assertEquals(lesson, g.lesson)
-            val b = g.board; b.ox = 0f; b.oy = 0f; b.z = 10f
+            assertEquals("a lesson opens on its demo", 0, g.demo)
             val e = g.editor
+            assertTrue("the demo can't be changed", e.locked())
+            // step through, back once, then on to the puzzle
+            for (k in 1 until lesson.screens) { g.demoNext(); assertEquals(k, g.demo); assertEquals(lesson.screen(k), g.board.tiles) }
+            g.demoBack(); assertEquals(lesson.screens - 2, g.demo)
+            g.demoNext(); g.demoNext()
+            assertNull("past the last screen, the puzzle", g.demo)
+            assertEquals(lesson.startTiles, g.board.tiles)
+            assertFalse(e.locked())
+            val b = g.board; b.ox = 0f; b.oy = 0f; b.z = 10f
             fun px(c: Cell, at: Cell) = (c.x + at.x) * 10f + 5f to (c.y + at.y) * 10f + 5f
-            for (step in lesson.steps) {
+            fun drag(pts: List<Pair<Float, Float>>) {
+                e.down(pts[0].first, pts[0].second)
+                for ((a, c) in pts.zipWithNext()) for (k in 1..4) e.drag(a.first + (c.first - a.first) * k / 4, a.second + (c.second - a.second) * k / 4)
+                e.up(pts.last().first, pts.last().second)
+            }
+            for (m in lesson.solution) {
                 val at = lesson.offset(b.tiles)
-                assertEquals(lesson.level.name, step, lesson.next(b.tiles))
-                when (val m = step.move) {
-                    is com.schwii.divvyrune.engine.Move.Place -> { val (x, y) = px(m.to, at); assertTrue(e.chipDrop(TrayItem(m.kind, m.id), x, y)) }
-                    is com.schwii.divvyrune.engine.Move.Draw -> {
-                        val pts = m.path.map { px(it, at) }
-                        e.down(pts[0].first, pts[0].second)
-                        for ((a, c) in pts.zipWithNext()) for (k in 1..4) e.drag(a.first + (c.first - a.first) * k / 4, a.second + (c.second - a.second) * k / 4)
-                        e.up(pts.last().first, pts.last().second)
-                    }
-                    is com.schwii.divvyrune.engine.Move.Turn -> {
-                        val (x, y) = px(m.at, at); e.down(x, y); e.up(x, y)
-                        repeat(4) { if (lesson.next(b.tiles) == step) e.rotateSelection() }
-                        e.clearSelection()
+                when (m) {
+                    is com.schwii.divvyrune.engine.Move.Place -> { val (x, y) = px(m.to, at); assertTrue(e.chipDrop(TrayItem(m.kind), x, y)) }
+                    is com.schwii.divvyrune.engine.Move.Draw -> drag(m.path.map { px(it, at) })
+                    is com.schwii.divvyrune.engine.Move.Turn -> { val (x, y) = px(m.at, at); e.down(x, y); e.up(x, y); e.rotateSelection(); e.clearSelection() }
+                    is com.schwii.divvyrune.engine.Move.TurnGroup -> {
+                        e.switchSelectMode(true); drag(listOf(px(m.a, at), px(m.b, at))); e.rotateSelection(); e.switchSelectMode(false)
                     }
                 }
-                assertNotEquals("${lesson.level.name}: ${com.schwii.divvyrune.engine.encodeGrid(b.tiles)}", step, lesson.next(b.tiles))
             }
-            assertNull(lesson.next(b.tiles))
             val r = check(g)
-            assertTrue("${lesson.level.name}: ${r.verdict.reasons}", r.verdict.solved)
+            assertTrue("${lesson.level.name}: ${r.verdict.reasons}\n${com.schwii.divvyrune.engine.encodeGrid(b.tiles)}", r.verdict.solved)
             assertTrue("Next goes on", r.next)
             assertTrue("no machine from a lesson", Saves(store).data.machines.values.none { it.level == lesson.level.name })
+            // the puzzle comes back as it was left
+            g.loadLevel(i); g.startPuzzle()
+            assertEquals(com.schwii.divvyrune.engine.encodeGrid(b.tiles), com.schwii.divvyrune.engine.encodeGrid(g.board.tiles))
         }
         // the last lesson's Next is level 01
         assertEquals(g.firstLevel, g.levelIndex + 1)
         assertTrue(g.machineChoices().isEmpty())
+    }
+
+    @Test fun `a lesson's pinned pieces stay put, but a pinned belt can be bridged`() {
+        val g = Game(Saves(MemoryStore()))
+        val i = com.schwii.divvyrune.engine.LESSONS.indexOfFirst { it.level.name == "Lesson bridge" }
+        g.loadLevel(i); g.startPuzzle()
+        val b = g.board; b.ox = 0f; b.oy = 0f; b.z = 10f
+        val e = g.editor
+        val before = b.tiles.toMap()
+        e.down(15f, 25f); e.up(15f, 25f)          // the pinned belt at (1,2)
+        e.deleteSelection()
+        assertEquals("deleting a pinned piece is refused", before, b.tiles.toMap())
+        assertEquals("That piece is fixed in place", e.notice)
+        // bridging the pinned belt is fine
+        e.down(25f, 15f); for (y in listOf(25f, 35f, 45f)) e.drag(25f, y); e.up(25f, 45f)
+        assertEquals(Kind.BRIDGE, b.tiles[Cell(2, 2)]?.kind)
+        // retracing it would take pinned belts away: refused
+        e.down(25f, 15f); e.drag(25f, 25f); e.drag(25f, 35f); e.up(25f, 35f)
+        assertEquals(Kind.BRIDGE, b.tiles[Cell(2, 2)]?.kind)
+        e.undo()
+        assertEquals(before, b.tiles.toMap())
     }
 
     @Test fun `level names are unique`() {
@@ -454,7 +484,8 @@ class GameTest {
     @Test fun `a corrupt save starts fresh`() {
         val g = Game(Saves(MemoryStore("{not json")))
         assertEquals("a new player starts at the first lesson", 0, g.levelIndex)
-        assertEquals(com.schwii.divvyrune.engine.LESSONS[0].startTiles, g.board.tiles)
+        assertEquals(0, g.demo)
+        assertEquals(com.schwii.divvyrune.engine.LESSONS[0].screen(0), g.board.tiles)
     }
 
     @Test fun `held runes and the sound switch are saved, held runes per level`() {

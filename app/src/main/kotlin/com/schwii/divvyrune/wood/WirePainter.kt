@@ -109,6 +109,16 @@ class WirePainter : Painter() {
                 if (label != null) label(c, label, x, y - z * 0.35f, z * 0.14f * labelScale, green, z * 0.95f)
             }
             Kind.MACHINE -> Unit
+            Kind.BLOCK -> {
+                // a hatched square: something lines go round
+                val h = z * 0.36f
+                c.save(); c.clipRect(x - h, y - h, x + h, y + h)
+                line.color = grey; line.strokeWidth = width(z) * 0.6f
+                var d = -2 * h
+                while (d <= 2 * h) { c.drawLine(x + d - h, y + h, x + d + h, y - h, line); d += h / 2.5f }
+                c.restore()
+                line.strokeWidth = width(z); rect.set(x - h, y - h, x + h, y + h); c.drawRect(rect, line)
+            }
         }
     }
 

@@ -101,6 +101,8 @@ fun GameScreen(game: Game, modifier: Modifier = Modifier, animate: Boolean = tru
             Box(Modifier.weight(1f).fillMaxWidth().clipToBounds().onGloballyPositioned { boardBounds = it.boundsInRoot() }) {
                 Board(board, Modifier.fillMaxSize(), editor, animate = animate)
                 Overlays(editor)
+                DemoCard(game, Modifier.align(Alignment.TopCenter))
+                if (game.lesson != null && game.demo == null) ReplayChip(game, Modifier.align(Alignment.TopStart))
             }
             Column(
                 Modifier.fillMaxWidth().background(Panel).navigationBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp),
@@ -110,7 +112,7 @@ fun GameScreen(game: Game, modifier: Modifier = Modifier, animate: Boolean = tru
                 Toolbar(game)
             }
         }
-        // a lesson shows its next move over everything but the sheets
+        // a lesson's demo shows its move over everything but the sheets
         LessonGuide(game, boardBounds, spots, animate)
         // a chip dragged off the board follows the finger; over the board, the board draws where it would land
         dragIcon?.let { (img, at) ->
@@ -227,6 +229,12 @@ private fun AnchoredAbove(x: Float, y: Float, z: Float, content: @Composable () 
     }
 }
 
+/** In a lesson's puzzle: shows the demo again. */
+@Composable
+private fun ReplayChip(game: Game, modifier: Modifier) {
+    Box(modifier.padding(10.dp)) { Pill("Demo") { game.showDemo(0) } }
+}
+
 @Composable
 private fun Pill(label: String, onClick: () -> Unit) {
     Box(Modifier.heightIn(min = 36.dp).background(Page, RoundedCornerShape(50)).clickable(onClick = onClick).padding(horizontal = 14.dp),
@@ -257,7 +265,7 @@ fun chipIcon(item: TrayItem, level: com.schwii.divvyrune.engine.Level, px: Int, 
             com.schwii.divvyrune.board.drawBuild(c, p, SAMPLE_MACHINE, lib, x - z * 0.4f, y - z * 0.4f, z * 0.8f)
             p.burnText(c, "+", x + z * 0.33f, y + z * 0.3f, z * 0.34f)
         } else com.schwii.divvyrune.board.drawBuild(c, p, mapOf(com.schwii.divvyrune.engine.Cell(0, 0) to Tile(Kind.MACHINE, ref = item.ref)), lib, x - z / 2, y - z / 2, z)
-        else -> p.tile(c, x, y, z, Tile(Kind.BRIDGE, out = 0, inSide = 1), emptyList(), emptyList(), 907)
+        else -> p.tile(c, x, y, z, Tile(Kind.BLOCK), emptyList(), emptyList(), 907)
     }
     return bmp
 }
@@ -319,7 +327,8 @@ private fun Toolbar(game: Game) {
     val playing = board.playing
     var speed by remember { androidx.compose.runtime.mutableFloatStateOf(board.speed) }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Tool("Select", Modifier.weight(1f), on = editor.selectMode, icon = { selectIcon(it) }) { editor.switchSelectMode(!editor.selectMode) }
+        val spots = LocalGuideSpots.current
+        Tool("Select", Modifier.weight(1f).onGloballyPositioned { spots.select = it.boundsInRoot() }, on = editor.selectMode, icon = { selectIcon(it) }) { editor.switchSelectMode(!editor.selectMode) }
         Tool("Undo", Modifier.weight(1f), enabled = editor.canUndo, icon = { undoIcon(it) }) { editor.undo() }
         Tool(if (playing) "Pause" else "Play", Modifier.weight(1f), icon = { if (playing) pauseIcon(it) else playIcon(it) }) {
             board.playing = !board.playing
@@ -328,10 +337,9 @@ private fun Toolbar(game: Game) {
         if (playing) Tool("Speed", Modifier.weight(1f), text = speedLabel(speed)) {
             board.speed = when (board.speed) { 0.25f -> 0.5f; 0.5f -> 1f; 1f -> 2f; else -> 0.25f }; speed = board.speed
         } else Tool("Step", Modifier.weight(1f), icon = { stepIcon(it) }) { board.stepOnce() }
-        val spots = LocalGuideSpots.current
         // Check until the shares lock (it says why a build can't run), then Stats
-        val locked = board.lock != null
-        Tool(if (locked) "Stats" else "Check", Modifier.weight(1f).onGloballyPositioned { spots.check = it.boundsInRoot() }, check = true, dim = !locked,
+        val locked = board.lock != null && game.demo == null
+        Tool(if (locked) "Stats" else "Check", Modifier.weight(1f), check = true, dim = !locked, enabled = game.demo == null,
             icon = { if (locked) statsIcon(it) else checkIcon(it) }) { game.stats() }
     }
 }
