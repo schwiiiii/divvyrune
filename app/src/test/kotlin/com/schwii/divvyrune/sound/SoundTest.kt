@@ -422,26 +422,32 @@ class SoundTest {
         }
     }
 
-    @Test fun `a marble passing a block knocks once per block beside the cell it enters, and the block pulses`() {
-        // the line passes one block below (1,0) and two blocks around (3,0): one above, one below
+    @Test fun `a block with a sound plays its own instrument on its own note as each marble passes, and pulses`() {
+        // the line passes a silent block below (1,0), and a kick above and a log drum below (3,0)
         val level = Level("blocks", listOf(com.schwii.divvyrune.engine.Frac(1, 1)), listOf(null))
-        val code = ".. .. .. K ..\nIR LR LR LR LR\n.. K .. K .."
-        fun knocks(on: Boolean): List<Flash> {
+        fun notesOf(code: String): Pair<List<Note>, List<Flash>> {
             val run = Run(code, level)
-            run.score.recipe = Recipe(buildUp = false, parts = Recipe.PARTS + (Role.BLOCK to Recipe.PARTS.getValue(Role.BLOCK).copy(on = on)))
-            return (1..30).flatMap { run.tick(false); run.score.flashes.filter { it.role == Role.BLOCK } }
+            run.score.recipe = Recipe(buildUp = false, parts = Recipe.PARTS + (Role.BLOCK to Recipe.PARTS.getValue(Role.BLOCK).copy(on = false)))
+            val notes = ArrayList<Note>(); val flashes = ArrayList<Flash>()
+            repeat(30) { notes += run.tick(false); flashes += run.score.flashes.filter { it.role == Role.BLOCK } }
+            return notes to flashes
         }
-        assertTrue("off by default", knocks(false).isEmpty())
-        assertEquals(listOf(Visual.PULSE), Recipe.PARTS.getValue(Role.BLOCK).shows)
+        val silent = notesOf(".. .. .. K ..\nIR LR LR LR LR\n.. K .. K ..")
+        assertTrue("blocks without a sound are silent", silent.second.isEmpty())
+        val code = ".. .. .. K:kick ..\nIR LR LR LR LR\n.. K .. K:log+2 .."
+        val (notes, flashes) = notesOf(code)
         val run = Run(code, level)
-        val blocks = run.graph.nodes.indices.filter { run.graph.nodes[it].kind == com.schwii.divvyrune.engine.Kind.BLOCK }.toSet()
-        val heard = knocks(true)
-        assertTrue(heard.isNotEmpty())
-        // the pulse goes to the blocks themselves, and every block is passed
-        assertEquals(blocks, heard.filter { it.marble < 0 }.map { it.node }.toSet())
-        // per marble: three knocks (one at the first block, two between the pair)
-        val perMarble = heard.filter { it.marble >= 0 }.groupingBy { it.marble }.eachCount()
-        assertTrue("$perMarble", perMarble.values.count { it == 3 } >= 10)
+        val sounding = run.graph.nodes.indices.filter { run.graph.nodes[it].tile.sound != null }.toSet()
+        assertEquals("the pulse goes to the blocks with a sound", sounding, flashes.filter { it.marble < 0 }.map { it.node }.toSet())
+        // the lab can't switch it off or change it: its part is fixed
+        assertTrue(Recipe(parts = mapOf(Role.BLOCK to Recipe.PARTS.getValue(Role.BLOCK).copy(on = false))).part(Role.BLOCK).on)
+        val kicks = notes.filter { it.inst == Inst.KICK }; val logs = notes.filter { it.inst == Inst.LOG }
+        assertTrue(kicks.size >= 10 && kicks.size == logs.size)
+        // each its own note: the log two scale steps above the kick's
+        assertEquals(1, kicks.map { it.freq }.distinct().size); assertEquals(1, logs.map { it.freq }.distinct().size)
+        assertTrue(logs[0].freq > kicks[0].freq)
+        // two blocks beside one cell: one marble, two sounds
+        assertTrue(flashes.filter { it.marble >= 0 }.groupingBy { it.marble }.eachCount().values.all { it == 2 })
     }
 
     @Test fun `entering and leaving splitters, convergers, bridges and machines each sound when on`() {

@@ -221,6 +221,15 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
 
     fun setBuild(level: Level, tiles: Tiles) { this.level = level; this.tiles = tiles; rebuild() }
 
+    /**
+     * After a change to what the build sounds like, not what it does (a block's sound): the graph takes the new tiles,
+     * the run goes on as it was.
+     */
+    fun retune() {
+        graph = buildGraph(tiles, level, lib)
+        version++
+    }
+
     fun rebuild() {
         graph = buildGraph(tiles, level, lib)
         sol = solve(graph, level)

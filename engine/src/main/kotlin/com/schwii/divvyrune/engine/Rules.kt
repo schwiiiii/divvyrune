@@ -48,6 +48,10 @@ data class Tile(
     val id: Int = NONE,
     val closed: Int = 0,
     val ref: String? = null,
+    /** A block's own sound: the instrument it plays as a marble passes (its name, lower case; null: silent) ... */
+    val sound: String? = null,
+    /** ... and the note it plays, in scale steps from the key's root. */
+    val note: Int = 0,
 ) {
     fun isOpen(d: Int) = closed and (1 shl d) == 0
     fun open(d: Int) = copy(closed = closed and (1 shl d).inv())
@@ -326,5 +330,6 @@ fun tidyBridges(tiles: Tiles) {
  */
 fun keepsPinned(tiles: Map<Cell, Tile>, pinned: Map<Cell, Tile>): Boolean = pinned.all { (c, p) ->
     val t = tiles[c]
-    t == p || (t?.kind == Kind.BRIDGE && p.kind == Kind.BELT && p in bridgeLanes(t))
+    t == p || (t?.kind == Kind.BRIDGE && p.kind == Kind.BELT && p in bridgeLanes(t)) ||
+        (t?.kind == Kind.BLOCK && p.kind == Kind.BLOCK)   // a pinned block may take any sound
 }

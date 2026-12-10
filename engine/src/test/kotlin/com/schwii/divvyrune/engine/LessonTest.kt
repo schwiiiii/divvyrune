@@ -76,6 +76,24 @@ class BlockTest {
         assertEquals("IR LR LR\n.. K ..", encodeGrid(decodeGrid("IR LR LR\n.. K ..").tiles!!))
     }
 
+    @Test fun `a block's sound and note go in the code, and a pinned block may take any sound`() {
+        val code = "IR LR LR\nK:kick+3 K:tom-2 K\nK:log .. .."
+        val t = decodeGrid(code, settle = false).tiles!!
+        assertEquals(Tile(Kind.BLOCK, sound = "kick", note = 3), t[Cell(0, 1)])
+        assertEquals(Tile(Kind.BLOCK, sound = "tom", note = -2), t[Cell(1, 1)])
+        assertEquals(Tile(Kind.BLOCK), t[Cell(2, 1)])
+        assertEquals(Tile(Kind.BLOCK, sound = "log"), t[Cell(0, 2)])
+        assertEquals(code, encodeGrid(t))
+        assertEquals(t, decodeGrid(encodeLine(t), settle = false).tiles)
+        assertEquals(14, decodeGrid("K:bell+99").tiles!!.values.single().note)
+        assertTrue(keepsPinned(mapOf(Cell(0, 0) to Tile(Kind.BLOCK, sound = "kick")), mapOf(Cell(0, 0) to Tile(Kind.BLOCK))))
+        // the sound changes nothing the marbles do
+        val lv = Level("t", listOf(Frac(1, 1)), listOf(null))
+        val (a, b) = metricsOf(tiles("IR LR LR\n.. K ..")) to metricsOf(tiles("IR LR LR\n.. K:kick .."))
+        assertEquals(a.pieces to a.area, b.pieces to b.area)
+        assertEquals(check(buildGraph(tiles("IR LR LR\n.. K .."), lv), lv).rows.map { it.exact }, check(buildGraph(tiles("IR LR LR\n.. K:kick+2 .."), lv), lv).rows.map { it.exact })
+    }
+
     @Test fun `a bridge one of whose lanes joins nothing goes back to a belt`() {
         val t = tiles(".. IB2 ..\nIR X LR\n.. TB ..")
         tidyBridges(t)

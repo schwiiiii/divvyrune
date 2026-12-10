@@ -180,6 +180,14 @@ class GameScreenshotTest {
         save("screen-selected")
     }
 
+    @Test fun selectedBlock() {
+        // a block's panel: its own sound and note
+        val g = gameFor(0, "IR LR SL6\n.. K:CONGA+3 ..", 64f)
+        compose.setContent { GameScreen(g, animate = false) }
+        compose.runOnIdle { g.editor.tapCell(Cell(1, 1)) }
+        save("screen-selected-block")
+    }
+
     @Test fun selectAndMove() {
         val g = gameFor(LEVELS.indexOf(levelNamed("Eighths")), ".. BT .. ..\n.. RT CL6 BL\n.. .. SB6 SL5\nIR LR SL3 CB3\n.. .. RB TL\n.. .. TB ..", 64f)
         val e = g.editor

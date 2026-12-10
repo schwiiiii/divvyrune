@@ -188,6 +188,7 @@ private fun SelectionPanel(editor: Editor) {
                 ActionIcon("Rotate", enabled, { editor.rotateSelection() }, Modifier.onGloballyPositioned { spots.rotate = it.boundsInRoot() }) { rotateIcon(it) }
                 ActionIcon("Delete", enabled, { editor.deleteSelection() }) { deleteIcon(it) }
             }
+            single?.let { c -> board.tiles[c]?.takeIf { it.kind == Kind.BLOCK }?.let { BlockSound(editor, c, it) } }
             Column(Modifier.padding(end = 8.dp)) {
                 info?.errors?.forEach { Text(it, color = Bad, fontSize = 13.sp) }
                 info?.note?.let { Text(it, color = Dim, fontSize = 13.sp) }
@@ -196,6 +197,31 @@ private fun SelectionPanel(editor: Editor) {
                         Text(k, color = Dim, fontSize = 13.sp, modifier = Modifier.padding(end = 12.dp)); Text(v, color = Ink, fontSize = 13.sp)
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * A block's own sound: the instrument it plays as each marble passes (none by default), and the note, in scale steps
+ * from the key's root.
+ */
+@Composable
+private fun BlockSound(editor: Editor, c: com.schwii.divvyrune.engine.Cell, t: Tile) {
+    val names = listOf("none") + com.schwii.divvyrune.sound.Inst.entries.map { it.name.lowercase() }
+    Row(Modifier.padding(end = 8.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
+        Select("Sound", names, names.indexOf(t.sound ?: "none").coerceAtLeast(0), Modifier.weight(1f), bg = Page) {
+            editor.setBlockSound(c, if (it == 0) null else names[it], t.note)
+        }
+        if (t.sound != null) Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text("Note", color = Dim, fontSize = 12.sp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val range = com.schwii.divvyrune.engine.BLOCK_NOTES
+                Pill("−") { editor.setBlockSound(c, t.sound, t.note - 1) }
+                Text(if (t.note > 0) "+${t.note}" else "${t.note}", color = Ink, fontWeight = FontWeight.Bold, fontSize = 14.sp, style = BodyTnum,
+                    modifier = Modifier.widthIn(min = 32.dp).semantics { contentDescription = "Note ${t.note}, ${range.first} to ${range.last}" },
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                Pill("+") { editor.setBlockSound(c, t.sound, t.note + 1) }
             }
         }
     }

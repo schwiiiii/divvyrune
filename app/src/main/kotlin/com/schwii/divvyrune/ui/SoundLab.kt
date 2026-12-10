@@ -91,7 +91,6 @@ private val ROLE_NAMES = mapOf(
     Role.BRIDGE_OUT to ("Bridge leave" to "A marble leaves a bridge's lane"),
     Role.MACHINE_IN to ("Machine enter" to "A marble enters a machine through its side"),
     Role.MACHINE_OUT to ("Machine leave" to "A marble leaves a machine through its side"),
-    Role.BLOCK to ("Block" to "A marble passes a block: it enters a cell beside one, once for each block there"),
     Role.STACK to ("Marbles meet" to "Marbles from different cells meet in one: a strum, a note each"),
     Role.VANISH to ("Way out" to "A marble leaves the build"),
     Role.PAD to ("Chord pad" to "The chord, held softly under each bar (with exit chords); ring is the longest it holds"),
@@ -294,7 +293,7 @@ private fun ColumnScope.SoundsTab(game: Game, r: Recipe) {
     Section("Marbles")
     Label("Each sounds as the marble crosses the edge into or out of the piece.")
     for (role in listOf(Role.APPEAR, Role.SPLIT_IN, Role.SPLIT, Role.FLIP, Role.JOIN, Role.JOIN_OUT, Role.BRIDGE_IN, Role.BRIDGE_OUT,
-        Role.MACHINE_IN, Role.MACHINE_OUT, Role.BLOCK, Role.VANISH)) SoundCard(game, r, role)
+        Role.MACHINE_IN, Role.MACHINE_OUT, Role.VANISH)) SoundCard(game, r, role)
     Section("Piles")
     for (role in listOf(Role.STACK, Role.GROW, Role.SCATTER, Role.CARRY)) SoundCard(game, r, role)
     Section("The build")
@@ -564,7 +563,7 @@ private fun Toggle(label: String, note: String, on: Boolean, set: (Boolean) -> U
 
 /** One of several choices: its name above, the choice in a box that opens a list of them all. */
 @Composable
-private fun Select(label: String, names: List<String>, picked: Int, modifier: Modifier = Modifier.fillMaxWidth(), bg: Color = Raise, pick: (Int) -> Unit) {
+internal fun Select(label: String, names: List<String>, picked: Int, modifier: Modifier = Modifier.fillMaxWidth(), bg: Color = Raise, pick: (Int) -> Unit) {
     var open by remember { mutableStateOf(false) }
     val shown = names.getOrElse(picked) { "custom" }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {

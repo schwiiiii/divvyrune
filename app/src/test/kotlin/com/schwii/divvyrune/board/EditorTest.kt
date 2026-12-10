@@ -35,6 +35,21 @@ class EditorTest {
     }
     private fun drop(kind: Kind, x: Int, y: Int, id: Int = -1) = e.chipDrop(TrayItem(kind, id), cx(x), cx(y))
 
+    @Test fun `a block takes a sound and a note without restarting the run, and undo takes them back`() {
+        tiles[Cell(0, 0)] = Tile(Kind.BLOCK)
+        e.board.rebuild()
+        val sim = e.board.sim
+        e.setBlockSound(Cell(0, 0), "kick", 20)
+        assertEquals("the note stays in range", Tile(Kind.BLOCK, sound = "kick", note = 14), at(0, 0))
+        assertTrue("the run goes on", sim === e.board.sim)
+        e.setBlockSound(Cell(0, 0), null, 5)
+        assertEquals("no sound, no note", Tile(Kind.BLOCK), at(0, 0))
+        e.undo()
+        assertEquals("kick", at(0, 0)?.sound)
+        e.setBlockSound(Cell(1, 1), "kick", 0)
+        assertNull("only a block takes a sound", at(1, 1))
+    }
+
     @Test fun `tray chips drop blocks that face what feeds them, an input where it's dropped`() {
         assertTrue(drop(Kind.SPLIT, 0, 0))
         assertEquals(Kind.SPLIT, at(0, 0)?.kind)

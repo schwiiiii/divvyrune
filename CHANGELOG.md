@@ -33,8 +33,8 @@ First release.
 - The game opens on a home page: the logo build running and playing its music, with Tutorial, Play, Create (your levels and the builder)
   and Settings. Each opens its list of levels; a level's back arrow (or Back) returns to its list, and the list's to
   the home page. The level number's sheet keeps Build as text and deleting a custom level.
-- Sound lab: a Block sound for a marble passing a block (a knock for each block beside the cell it enters, the block
-  pulsing), off by default.
+- Blocks can play a sound: select one to pick its instrument (none by default) and its note; each marble passing beside it
+  plays it and the block pulses. The sound is saved with the build and in its code (`K:kick+3`).
 - Sound lab: eleven new percussion instruments — kick, 808 boom, tom, taiko, rim, ride, crash, conga, bongo, cajón
   and log drum — and a Follow pitch knob on every sound, from the instrument's own pitch to the note's.
 - Blocks: a new piece that belts go round and nothing leaves past. It counts for neither pieces nor area.
