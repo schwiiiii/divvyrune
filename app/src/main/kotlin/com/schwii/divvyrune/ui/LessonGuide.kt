@@ -7,7 +7,27 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -35,54 +55,56 @@ import com.schwii.divvyrune.game.Game
 import kotlin.math.max
 import kotlin.math.min
 
-/** Where the guide's finger can go off the board: each tray chip, the Rotate button, the Check button (in the root). */
+/** Where the guide's finger can go off the board: each tray chip, the Rotate button, the Select tool (in the root). */
 class GuideSpots {
     val chips = mutableStateMapOf<TrayItem, Rect>()
     var rotate by mutableStateOf<Rect?>(null)
-    var check by mutableStateOf<Rect?>(null)
+    var select by mutableStateOf<Rect?>(null)
 }
 
 val LocalGuideSpots = staticCompositionLocalOf { GuideSpots() }
 
-/** How long one showing of a move lasts, start to start. */
-private const val LOOP_MS = 2600
+/** How long one gesture of a move lasts. */
+private const val GESTURE_MS = 2200
+
+/** One gesture of a move the finger shows: a tap at [pts]'s one point, or a drag along them. */
+private class Gesture(val pts: List<Offset>, val drag: Boolean)
 
 /**
- * The lesson's guide, over the whole screen: what the next move makes, drawn faintly where it goes, and a finger
- * showing the move (a chip dragged from the tray, a belt drawn, a tap on a piece then on Rotate). Once the build is
- * done it waits for the shares to lock, then taps Stats. Touches pass straight through it. [board] is the board's bounds in the root.
+ * A lesson demo's move, over the whole screen: what the move makes, drawn faintly where it goes, and a finger making
+ * it (a chip dragged from the tray, a belt drawn, a tap on a piece then on Rotate, a box dragged after Select), over
+ * and over. Touches pass straight through it. [board] is the board's bounds in the root.
  */
 @Composable
 fun LessonGuide(game: Game, board: Rect, spots: GuideSpots, animate: Boolean) {
     val lesson = game.lesson ?: return
+    val k = game.demo ?: return
     val b = game.board
     b.frame; b.version   // follow the camera and the build
     if (game.sheet != null || board.isEmpty) return
-    val phase = if (animate) {
-        val t by rememberInfiniteTransition(label = "guide").animateFloat(0f, 1f, infiniteRepeatable(tween(LOOP_MS, easing = LinearEasing), RepeatMode.Restart), label = "finger")
-        t
-    } else 0.55f
-    val at = lesson.offset(b.tiles)
-    val step = lesson.next(b.tiles, at)
-    fun cell(c: Cell) = Offset(board.left + b.screenX(c.x + at.x), board.top + b.screenY(c.y + at.y))
-    val sel = game.editor.selection
-    // the finger's route, and whether it drags (else it taps the last point)
-    val (route, drags) = when (val m = step?.move) {
-        is Move.Place -> listOfNotNull(spots.chips[TrayItem(m.kind, m.id)]?.center, cell(m.to)) to true
-        is Move.Draw -> m.path.map(::cell) to true
-        is Move.Turn -> {
-            val c = Cell(m.at.x + at.x, m.at.y + at.y)
-            listOfNotNull(if (sel == setOf(c)) spots.rotate?.center else cell(m.at)) to false
-        }
-        null -> listOfNotNull(spots.check?.center?.takeIf { b.exitsRight }) to false   // built: once it locks right, Stats
+    val step = lesson.steps.getOrNull(k) ?: return
+    val m = step.move ?: return
+    fun cell(c: Cell) = Offset(board.left + b.screenX(c.x), board.top + b.screenY(c.y))
+    val gestures = when (m) {
+        is Move.Place -> listOfNotNull(spots.chips[TrayItem(m.kind)]?.center?.let { Gesture(listOf(it, cell(m.to)), true) })
+        is Move.Draw -> listOf(Gesture(m.path.map(::cell), true))
+        is Move.Turn -> listOfNotNull(Gesture(listOf(cell(m.at)), false), spots.rotate?.center?.let { Gesture(listOf(it), false) })
+        is Move.TurnGroup -> listOfNotNull(spots.select?.center?.let { Gesture(listOf(it), false) }, Gesture(listOf(cell(m.a), cell(m.b)), true),
+            spots.rotate?.center?.let { Gesture(listOf(it), false) })
     }
-    if (route.isEmpty()) return
-    val ghost = step?.tiles?.filter { (c, t) -> b.tiles[Cell(c.x + at.x, c.y + at.y)] != t }?.mapKeys { (c, _) -> Cell(c.x + at.x, c.y + at.y) }
+    if (gestures.isEmpty()) return
+    val loop = GESTURE_MS * gestures.size
+    val phase = if (animate) {
+        val t by rememberInfiniteTransition(label = "guide").animateFloat(0f, 1f, infiniteRepeatable(tween(loop, easing = LinearEasing), RepeatMode.Restart), label = "finger")
+        t
+    } else 0.55f / gestures.size
+    val after = lesson.after(k)
+    val ghost = after.filter { (c, t) -> b.tiles[c] != t }
     val lib = b.lib
     val ink = Ink; val gold = Src; val glow = Raise
     Canvas(Modifier.fillMaxSize()) {
         // what the move makes, faintly, where it goes
-        if (!ghost.isNullOrEmpty()) clipRect(board.left, board.top, board.right, board.bottom) {
+        if (ghost.isNotEmpty()) clipRect(board.left, board.top, board.right, board.bottom) {
             drawIntoCanvas { cv ->
                 val nc = cv.nativeCanvas
                 val x0 = ghost.keys.minOf { it.x }; val y0 = ghost.keys.minOf { it.y }
@@ -95,23 +117,66 @@ fun LessonGuide(game: Game, board: Rect, spots: GuideSpots, animate: Boolean) {
                 nc.restoreToCount(layer)
             }
         }
+        // the gesture under way, and how far through it
+        val at = phase * gestures.size
+        val g = gestures[min(gestures.size - 1, at.toInt())]
+        val p = at - at.toInt()
+        val route = g.pts
+        val drags = g.drag
         // the finger: down at the start, along the route, up at the end; a tap pulses in place
         val r = 15.dp.toPx()
-        val press = if (drags) ((phase - 0.05f) / 0.12f).coerceIn(0f, 1f) else 1f
-        val move = if (drags) ((phase - 0.17f) / 0.58f).coerceIn(0f, 1f) else 0f
-        val fade = when { phase < 0.05f -> phase / 0.05f; phase > 0.88f -> (1 - phase) / 0.12f; else -> 1f }.coerceIn(0f, 1f)
+        val press = if (drags) ((p - 0.05f) / 0.12f).coerceIn(0f, 1f) else 1f
+        val move = if (drags) ((p - 0.17f) / 0.58f).coerceIn(0f, 1f) else 0f
+        val fade = when { p < 0.05f -> p / 0.05f; p > 0.88f -> (1 - p) / 0.12f; else -> 1f }.coerceIn(0f, 1f)
         val (pos, done) = along(route, smooth(move))
         if (drags && route.size > 1) {
             // the trail it leaves, as a belt would follow it
-            val p = Path().apply { moveTo(route[0].x, route[0].y); done.forEach { lineTo(it.x, it.y) }; lineTo(pos.x, pos.y) }
-            drawPath(p, gold.copy(alpha = 0.7f * fade), style = Stroke(r * 0.55f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            val path = Path().apply { moveTo(route[0].x, route[0].y); done.forEach { lineTo(it.x, it.y) }; lineTo(pos.x, pos.y) }
+            drawPath(path, gold.copy(alpha = 0.7f * fade), style = Stroke(r * 0.55f, cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
-        val tap = if (!drags) ((phase % 0.5f) / 0.5f) else 0f
+        val tap = if (!drags) ((p % 0.5f) / 0.5f) else 0f
         if (!drags) drawCircle(gold.copy(alpha = (1 - tap) * 0.8f * fade), r * (1 + 1.6f * tap), pos, style = Stroke(r * 0.18f))
-        val down = if (drags) press * (1 - ((phase - 0.78f) / 0.08f).coerceIn(0f, 1f)) else if (tap < 0.25f) 1f else 0f
+        val down = if (drags) press * (1 - ((p - 0.78f) / 0.08f).coerceIn(0f, 1f)) else if (tap < 0.25f) 1f else 0f
         drawCircle(glow.copy(alpha = 0.75f * fade), r * (1.15f - 0.2f * down), pos)
         drawCircle(ink.copy(alpha = 0.85f * fade), r * (1.15f - 0.2f * down), pos, style = Stroke(r * 0.16f))
         if (down > 0f) drawCircle(gold.copy(alpha = 0.55f * fade * down), r * 0.55f, pos)
+    }
+}
+
+/**
+ * A lesson's demo card, over the top of the board: the screen's caption, ‹ and › to step through at the player's
+ * pace, and Skip; the last screen (the demo built, running) offers the player's turn.
+ */
+@Composable
+fun DemoCard(game: Game, modifier: Modifier = Modifier) {
+    val lesson = game.lesson ?: return
+    val k = game.demo ?: return
+    val last = k >= lesson.steps.size
+    val caption = lesson.steps.getOrNull(k)?.caption ?: "Now a build of your own."
+    Column(
+        modifier.padding(10.dp).fillMaxWidth().background(Raise, RoundedCornerShape(10.dp)).border(1.dp, Line, RoundedCornerShape(10.dp))
+            .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 4.dp),
+    ) {
+        Text(caption, color = Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(end = 8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            DemoButton("‹", "Back", enabled = k > 0) { game.demoBack() }
+            Text("${k + 1} / ${lesson.screens}", color = Dim, fontSize = 13.sp, style = BodyTnum, modifier = Modifier.padding(horizontal = 4.dp))
+            DemoButton("›", "Next", enabled = !last) { game.demoNext() }
+            Spacer(Modifier.weight(1f))
+            DemoButton(if (last) "Your turn" else "Skip", if (last) "Your turn" else "Skip the demo", strong = last) { game.startPuzzle() }
+        }
+    }
+}
+
+@Composable
+private fun DemoButton(text: String, label: String, enabled: Boolean = true, strong: Boolean = false, onClick: () -> Unit) {
+    Box(
+        Modifier.heightIn(min = 44.dp).widthIn(min = 44.dp).clip(RoundedCornerShape(8.dp)).alpha(if (enabled) 1f else 0.3f)
+            .then(if (strong) Modifier.background(Out, RoundedCornerShape(8.dp)) else Modifier)
+            .clickable(enabled = enabled, onClick = onClick).semantics { contentDescription = label }.padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, color = if (strong) On else Ink, fontSize = if (text.length == 1) 24.sp else 15.sp, fontWeight = FontWeight.Bold)
     }
 }
 

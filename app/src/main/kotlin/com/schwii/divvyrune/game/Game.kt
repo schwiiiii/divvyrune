@@ -26,6 +26,8 @@ import com.schwii.divvyrune.engine.Cell
 import com.schwii.divvyrune.engine.Tile
 import com.schwii.divvyrune.engine.buildGraph
 import com.schwii.divvyrune.engine.machinesUsed
+import com.schwii.divvyrune.engine.keepsPinned
+import com.schwii.divvyrune.engine.Move
 import com.schwii.divvyrune.wood.Look
 import com.schwii.divvyrune.sound.Recipe
 import com.schwii.divvyrune.sound.Score
@@ -109,9 +111,13 @@ class Game(
     ); private set
     val level: Level get() = levelAt(levelIndex)
 
-    /** Level [i]'s build: what was saved, or a lesson's starting build. Lessons keep their inputs where they are. */
-    private fun buildOf(i: Int) = LESSONS.getOrNull(i)?.let { l -> saves.build(l.level.name, settle = false).ifEmpty { l.startTiles } }
-        ?: saves.build(levelAt(i).name)
+    /**
+     * Level [i]'s build: what was saved, or a lesson's puzzle as it starts (also when the saved build no longer holds
+     * its pinned pieces). Lessons keep their inputs where they are.
+     */
+    private fun buildOf(i: Int) = LESSONS.getOrNull(i)?.let { l ->
+        saves.build(l.level.name, settle = false).takeIf { it.isNotEmpty() && keepsPinned(it, l.pinnedAt(it)) } ?: l.startTiles
+    } ?: saves.build(levelAt(i).name)
 
     val board = BoardState(level, buildOf(levelIndex), density, saves.lib).also { b ->
         b.outdated = { outdated(it) }
@@ -119,6 +125,44 @@ class Game(
         b.levelOf = { h -> saves.machine(h)?.level?.let { name -> (0 until levelCount).firstOrNull { levelAt(it).name == name } }?.let { levelAt(it) } }
     }
     val editor = Editor(board, haptic)
+
+    // ---------- a lesson's demo ----------
+
+    /**
+     * In a lesson, the demo screen showing (see [Lesson.screen]); null once the player's own puzzle is up. A lesson
+     * opens on its demo every time.
+     */
+    var demo by mutableStateOf<Int?>(null); private set
+
+    /** Shows demo screen [k]: its board, running, with the piece its move turns already selected. */
+    fun showDemo(k: Int) {
+        val l = lesson ?: return
+        demo = k.coerceIn(0, l.screens - 1)
+        sheet = null
+        editor.reset()
+        board.setBuild(l.demoLevel, l.screen(demo!!))
+        when (val m = l.steps.getOrNull(demo!!)?.move) {
+            is Move.Turn -> editor.select(listOf(m.at))
+            is Move.TurnGroup -> editor.select(board.tiles.keys.filter { it.x in minOf(m.a.x, m.b.x)..maxOf(m.a.x, m.b.x) && it.y in minOf(m.a.y, m.b.y)..maxOf(m.a.y, m.b.y) })
+            else -> Unit
+        }
+        board.refit()
+    }
+
+    /** The demo's next screen; after the last, the puzzle. */
+    fun demoNext() { val k = demo ?: return; if (k + 1 < (lesson?.screens ?: 0)) showDemo(k + 1) else startPuzzle() }
+
+    fun demoBack() { val k = demo ?: return; if (k > 0) showDemo(k - 1) }
+
+    /** Leaves the demo for the lesson's puzzle, its pinned pieces fixed. */
+    fun startPuzzle() {
+        val l = lesson ?: return
+        demo = null
+        editor.reset()
+        board.setBuild(level, buildOf(levelIndex))
+        editor.pinned = l.pinnedAt(board.tiles)
+        board.refit()
+    }
 
     var sheet by mutableStateOf<Sheet?>(null); private set
 
@@ -128,7 +172,8 @@ class Game(
 
     init {
         Look.wire = saves.look == "wire"
-        editor.onChange = { saves.putBuild(level.name, board.tiles) }
+        editor.onChange = { if (demo == null) saves.putBuild(level.name, board.tiles) }
+        editor.locked = { demo != null }
         board.onLock = { onLock(it) }
         score.setHolds(saves.runes(level.name))
         score.onHolds = { saves.putRunes(level.name, it) }
@@ -244,7 +289,10 @@ class Game(
         if (resumed && soundOn) synth.play(score.preview(role), score.mix)
     }
 
-    init { applyRecipe(); out?.synth?.extraDelay = soundEarly / 1000f }
+    init {
+        applyRecipe(); out?.synth?.extraDelay = soundEarly / 1000f
+        if (lesson != null) showDemo(0)   // a lesson opens on its demo
+    }
 
     fun showSoundLab() { if (labUnlocked) sheet = Sheet.SoundLab }
 
@@ -298,6 +346,8 @@ class Game(
         board.setBuild(levelAt(i), buildOf(i))
         updateMachines()
         board.refit()
+        demo = null
+        if (lesson != null) showDemo(0)
     }
 
 
@@ -361,6 +411,7 @@ class Game(
 
     /** The build's shares locked: the result is recorded (a solve, a best, a machine) and kept for Stats. */
     private fun onLock(v: Verdict) {
+        if (demo != null) { lastStats = null; return }   // the demo's build is no one's solve
         val m = metricsOf(board.tiles, board.lib)
         val best = saves.recordCheck(level.name, m, v.solved, machine = !level.lesson)
         if (v.solved) board.lib = saves.lib
@@ -372,6 +423,7 @@ class Game(
      * reasons, and one that can is listened to until it locks.
      */
     fun stats() {
+        if (demo != null) return
         editor.cancel()
         if (board.lock != null) { lastStats?.let { sheet = it }; return }
         val pre = judge(board.graph, level, board.sol)

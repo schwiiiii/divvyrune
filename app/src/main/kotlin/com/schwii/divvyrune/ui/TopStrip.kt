@@ -104,7 +104,7 @@ fun TopStrip(game: Game) {
                 scale(size.minDimension / 24f, pivot = Offset.Zero) { gearIcon(ink) }
             }
         }
-        Readouts(board)
+        if (!board.level.anyRate) Readouts(board)   // the early lessons show no numbers
     }
 }
 

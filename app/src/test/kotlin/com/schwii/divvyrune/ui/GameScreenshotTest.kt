@@ -64,14 +64,23 @@ class GameScreenshotTest {
         save("screen-start-cell")
     }
 
-    @Test fun lessonGuide() {
-        // the first lesson's guide: a finger drawing the belt out, the belt to draw shown faint; then the splitter lesson
-        val g = Game(Saves(MemoryStore()), density = 3f).apply { board.z = 64f * 3 }
+    @Test fun lessons() {
+        // each lesson: its demo's first screen (the move shown, faint, with the finger), its finished demo, and its puzzle
+        val g = Game(Saves(MemoryStore()), density = 3f)
         compose.setContent { GameScreen(g, animate = false) }
-        compose.runOnIdle { g.board.refit() }
-        save("screen-lesson-belt")
-        compose.runOnIdle { g.loadLevel(1); g.board.refit() }
-        save("screen-lesson-split")
+        for ((i, l) in com.schwii.divvyrune.engine.LESSONS.withIndex()) {
+            val n = "%02d".format(i + 1)
+            compose.runOnIdle { g.loadLevel(i); g.board.refit() }
+            save("lesson-$n-demo")
+            compose.runOnIdle { g.showDemo(l.screens - 1); g.board.runToLock(); g.board.refit() }
+            save("lesson-$n-done")
+            compose.runOnIdle { g.startPuzzle(); g.run(200); g.board.refit() }
+            save("lesson-$n-puzzle")
+        }
+        try {
+            compose.runOnIdle { g.wire = true; g.loadLevel(1); g.board.refit() }
+            save("lesson-02-demo-wire")
+        } finally { com.schwii.divvyrune.wood.Look.wire = false }
     }
 
     @Test fun machines() {

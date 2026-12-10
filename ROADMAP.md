@@ -10,6 +10,11 @@ Planned work, roughly in order. Nothing here has a date; items move to the [chan
 - [ ] **F-Droid**: submit the recipe in `fdroid/`; F-Droid ships the same signed APK, so copies from F-Droid and
       GitHub update each other.
 
+- [ ] **The rest of the tutorial**: lessons on ratios (T12, exact targets from here on), loops (T13), ports lining up
+      across the middle (T14) and placing T14's own solve as a machine (T15). Lessons move to their own view behind a
+      home page: the logo build running, with Tutorial, Play, Create (custom levels and the builder) and Settings.
+- [ ] **A sound for blocks**: a role for a marble passing a block, off by default, for the sound lab.
+
 ## Soon
 - [ ] **A level generator** (a developer tool) to grow the set from 17 to about 100, from simple to complex, with
       more levels using several inputs. Players see them as ordinary numbered levels. Builds on the solver, which

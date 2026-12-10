@@ -22,6 +22,7 @@ fun readoutOf(board: BoardState, cell: Cell): ReadoutInfo? {
         Kind.BRIDGE -> "Bridge"; Kind.MACHINE -> "Machine"
         Kind.SRC -> if (level.inputs.size == 1) "Input" else "Input ${n.inputId + 1}"
         Kind.OUT -> "Way out"
+        Kind.BLOCK -> "Block"
     }
     val rows = mutableListOf<Pair<String, String>>()
     var note: String? = null
@@ -32,6 +33,7 @@ fun readoutOf(board: BoardState, cell: Cell): ReadoutInfo? {
             board.inputRate(k)?.let { rows += "measured" to "${f3(it)} / tick" }
         }
         Kind.OUT -> if (s.tick > 0) rows += "measured" to "${f3(s.n[i].sunk.toDouble() / s.tick)} / tick"
+        Kind.BLOCK -> note = "Belts go round it; nothing passes through."
         else -> {
             // a bridge shows both its lanes
             val lanes = if (n.bridge != null) listOf(i, i + 1) else listOf(i)

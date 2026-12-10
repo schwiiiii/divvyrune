@@ -28,11 +28,17 @@ data class Level(
     constructor(name: String, t: Int, shares: List<Frac?>, no3: Boolean = false) :
         this(name, listOf(Frac(1, t)), shares.map { it?.times(Frac(1, t)) }, no3)
 
+    /**
+     * The early lessons' targets: every output is null, so any rate meets it, as long as some marbles reach it and the
+     * build has no other way out.
+     */
+    val anyRate: Boolean get() = out.isNotEmpty() && out.all { it == null }
+
     /** All the inputs together, in marbles per tick. */
     val totalInput: Q get() = inputs.fold(Q.ZERO) { a, f -> a + f.q }
 
     /** What the outputs leave over, in marbles per tick: it leaves the build on a side of its own. */
-    val rest: Q get() = out.filterNotNull().fold(totalInput) { a, f -> a - f.q }
+    val rest: Q get() = if (anyRate) Q.ZERO else out.filterNotNull().fold(totalInput) { a, f -> a - f.q }
 
     /** Sides the build needs: one per input, one per output, and one for the rest if there is any. */
     val ports: Int get() = inputs.size + out.size + if (rest > Q.ZERO) 1 else 0

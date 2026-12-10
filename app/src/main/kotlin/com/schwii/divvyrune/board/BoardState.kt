@@ -443,7 +443,7 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
         val n = graph.nodes[i]
         if (n.kind != Kind.SRC) return null
         val r = level.inputs.getOrNull(n.inputId)
-        return level.inputLabel(n.inputId) + if (r != null && z >= 34f * density) " $r" else ""
+        return level.inputLabel(n.inputId) + if (r != null && z >= 34f * density && !level.anyRate) " $r" else ""
     }
 
     /** Which output way out [i] serves ("A"), or "rest" for what no output takes. */
@@ -456,8 +456,12 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
      */
     fun exitTag(i: Int): Pair<String, ExitTone>? {
         if (!countable) return "?" to ExitTone.BAD
-        lock?.takeIf { sim.tick > it.tick || alpha >= it.seenAt }?.let { l -> val r = l.ratios[i] ?: Q.ZERO; return r.toString() to toneOf(i, r) }
-        if (base == null) return null
+        lock?.takeIf { sim.tick > it.tick || alpha >= it.seenAt }?.let { l ->
+            val r = l.ratios[i] ?: Q.ZERO
+            val tone = toneOf(i, r)
+            return (if (level.anyRate) (if (tone == ExitTone.OK) "✓" else "✗") else r.toString()) to tone
+        }
+        if (base == null || level.anyRate) return null   // the early lessons show no numbers
         if (sim.tick <= baseTick) return "0/0" to ExitTone.COUNT
         return "${shownOut(i) - outBase[i]}/${graph.exits.sumOf { shownOut(it) - outBase[it] }}" to ExitTone.COUNT
     }
@@ -474,6 +478,7 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
         val total = level.totalInput
         val id = outNode.indexOf(i)
         return when {
+            id >= 0 && level.anyRate -> if (r > Q.ZERO) ExitTone.OK else ExitTone.BAD
             id >= 0 -> if (level.out[id].let { it == null || it.q / total == r }) ExitTone.OK else ExitTone.BAD
             graph.exits.count { it !in outNode } == 1 && !level.rest.isZero && level.rest / total == r -> ExitTone.REST
             else -> ExitTone.BAD
