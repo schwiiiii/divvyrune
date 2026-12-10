@@ -260,6 +260,43 @@ class SoundTest {
         assertTrue(buf.all { it.isFinite() } && buf.any { abs(it) > 0.01f })
     }
 
+    @Test fun `the drums sound and die away, and the bass ones stay low whatever note they get`() {
+        val rate = 48000
+        fun voice(i: Inst, f: Float): FloatArray {
+            val v = Voice.of(Note(i, f, 0.5f, 0f, 1f), rate, 0)
+            val l = FloatArray(rate * 4); val r = FloatArray(rate * 4)
+            assertTrue("$i dies away", !v.render(l, r, l.size))
+            return l
+        }
+        val drums = listOf(Inst.KICK, Inst.BOOM, Inst.TOM, Inst.TAIKO, Inst.RIM, Inst.RIDE, Inst.CRASH, Inst.CONGA, Inst.BONGO, Inst.CAJON, Inst.LOG)
+        for (i in drums) {
+            val l = voice(i, 220f)
+            assertTrue("$i is finite and heard", l.all { it.isFinite() } && l.any { abs(it) > 0.05f })
+        }
+        for (i in listOf(Inst.KICK, Inst.BOOM, Inst.TAIKO)) for (f in listOf(110f, 440f, 1760f)) {
+            // its body's pitch, from zero crossings after the hit's sweep
+            val l = voice(i, f)
+            val a = rate / 10; val b = a + rate / 5
+            val crossings = (a until b).count { (l[it] < 0f) != (l[it + 1] < 0f) }
+            val hz = crossings / 2f / ((b - a).toFloat() / rate)
+            assertTrue("$i at $f Hz plays $hz Hz", hz < 150f)
+        }
+    }
+
+    @Test fun `a part's pitch follows the note as far as it's set to`() {
+        val score = Score(Random(1))
+        val kick = Part(Inst.KICK, 0.5f, -1, 0.3f, PitchFrom.MARBLE)
+        score.recipe = Recipe(parts = Recipe.PARTS + (Role.SPLIT to kick.copy(follow = 0f)))
+        score.preview(Role.SPLIT).forEach { assertEquals("the kick's own pitch, an octave down", 55f / 2, it.freq, 0.001f) }
+        score.recipe = Recipe(parts = Recipe.PARTS + (Role.SPLIT to kick))
+        val notes = score.preview(Role.SPLIT).map { it.freq }
+        assertEquals(3, notes.distinct().size)
+        score.recipe = Recipe(parts = Recipe.PARTS + (Role.SPLIT to kick.copy(follow = 0.5f)))
+        val half = score.preview(Role.SPLIT).map { it.freq }
+        for (k in 0..2) assertEquals(sqrt(27.5 * notes[k]).toFloat(), half[k], 0.01f)
+        assertEquals("the default follows the note", 1f, Part(Inst.BELL, 1f, 0, 1f, PitchFrom.MARBLE).follow)
+    }
+
     @Test(timeout = 10_000) fun `a build with more ways out than chords still plays`() {
         val r = Run("IB .. .. .. .. .. .. ..\nTB TB TB TB TB TB TB TB", levelNamed("Ninths"))
         assertTrue(r.graph.exits.size > Recipe.FUNC.size)
@@ -383,6 +420,34 @@ class SoundTest {
             notes.forEach { assertEquals(0.5f / 3f, it.delay, 1e-4f) }
             run.score.flashes.forEach { assertEquals(0.5f / 3f, it.delay, 1e-4f) }
         }
+    }
+
+    @Test fun `a block with a sound plays its own instrument on its own note as each marble passes, and pulses`() {
+        // the line passes a silent block below (1,0), and a kick above and a log drum below (3,0)
+        val level = Level("blocks", listOf(com.schwii.divvyrune.engine.Frac(1, 1)), listOf(null))
+        fun notesOf(code: String): Pair<List<Note>, List<Flash>> {
+            val run = Run(code, level)
+            run.score.recipe = Recipe(buildUp = false, parts = Recipe.PARTS + (Role.BLOCK to Recipe.PARTS.getValue(Role.BLOCK).copy(on = false)))
+            val notes = ArrayList<Note>(); val flashes = ArrayList<Flash>()
+            repeat(30) { notes += run.tick(false); flashes += run.score.flashes.filter { it.role == Role.BLOCK } }
+            return notes to flashes
+        }
+        val silent = notesOf(".. .. .. K ..\nIR LR LR LR LR\n.. K .. K ..")
+        assertTrue("blocks without a sound are silent", silent.second.isEmpty())
+        val code = ".. .. .. K:kick ..\nIR LR LR LR LR\n.. K .. K:log+2 .."
+        val (notes, flashes) = notesOf(code)
+        val run = Run(code, level)
+        val sounding = run.graph.nodes.indices.filter { run.graph.nodes[it].tile.sound != null }.toSet()
+        assertEquals("the pulse goes to the blocks with a sound", sounding, flashes.filter { it.marble < 0 }.map { it.node }.toSet())
+        // the lab can't switch it off or change it: its part is fixed
+        assertTrue(Recipe(parts = mapOf(Role.BLOCK to Recipe.PARTS.getValue(Role.BLOCK).copy(on = false))).part(Role.BLOCK).on)
+        val kicks = notes.filter { it.inst == Inst.KICK }; val logs = notes.filter { it.inst == Inst.LOG }
+        assertTrue(kicks.size >= 10 && kicks.size == logs.size)
+        // each its own note: the log two scale steps above the kick's
+        assertEquals(1, kicks.map { it.freq }.distinct().size); assertEquals(1, logs.map { it.freq }.distinct().size)
+        assertTrue(logs[0].freq > kicks[0].freq)
+        // two blocks beside one cell: one marble, two sounds
+        assertTrue(flashes.filter { it.marble >= 0 }.groupingBy { it.marble }.eachCount().values.all { it == 2 })
     }
 
     @Test fun `entering and leaving splitters, convergers, bridges and machines each sound when on`() {

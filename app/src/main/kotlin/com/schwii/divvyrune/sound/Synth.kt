@@ -346,7 +346,84 @@ internal abstract class Voice(protected val rate: Int, pan: Float, private var w
             Inst.COWBELL -> Partials(n, rate, wait, min(0.5f, n.decay).let { d ->
                 listOf(P(1.0, 0.8f, 0.001f, d / n.decay, tri = true), P(1.48, 0.8f, 0.001f, d / n.decay, tri = true), P(2.9, 0.2f, 0.001f, d * 0.3f / n.decay))
             })
+            Inst.KICK -> Thump(n, rate, wait, lo = 40f, hi = 100f, drop = 3.5, sweep = 0.035f, ring = 0.08f..0.7f, click = 0.5f, slap = 0f, drive = 1.5f, gain = 2f)
+            Inst.BOOM -> Thump(n, rate, wait, lo = 30f, hi = 80f, drop = 1.6, sweep = 0.05f, ring = 0.3f..2.5f, click = 0.15f, slap = 0f, drive = 2.2f, gain = 1.8f)
+            Inst.TOM -> Thump(n, rate, wait, lo = 80f, hi = 330f, drop = 1.5, sweep = 0.05f, ring = 0.1f..1.2f, click = 0.3f, slap = 0.15f, drive = 1f, gain = 1.6f)
+            Inst.TAIKO -> Thump(n, rate, wait, lo = 50f, hi = 140f, drop = 2.0, sweep = 0.08f, ring = 0.2f..1.6f, click = 0.2f, slap = 0.5f, drive = 1.3f, gain = 2f, slapHz = 700f)
+            Inst.CONGA -> Thump(n, rate, wait, lo = 180f, hi = 440f, drop = 1.3, sweep = 0.02f, ring = 0.08f..0.6f, click = 0.2f, slap = 0.35f, drive = 1f, gain = 1.4f, slapHz = 1200f)
+            Inst.BONGO -> Thump(n, rate, wait, lo = 300f, hi = 700f, drop = 1.3, sweep = 0.015f, ring = 0.05f..0.35f, click = 0.25f, slap = 0.4f, drive = 1f, gain = 1.3f, slapHz = 2000f)
+            Inst.CAJON -> Thump(n, rate, wait, lo = 60f, hi = 140f, drop = 2.0, sweep = 0.03f, ring = 0.08f..0.5f, click = 0.3f, slap = 0.6f, drive = 1.2f, gain = 1.8f, slapHz = 2600f, rattle = true)
+            // a log drum: a warm wooden tone with a hollow overtone, folded into its range
+            Inst.LOG -> Partials(Note(n.inst, fold(n.freq, 150f, 600f), n.gain, n.pan, n.decay, n.delay), rate, wait, min(0.6f, n.decay).let { d ->
+                listOf(P(1.0, 1f, 0.001f, d / n.decay), P(2.9, 0.3f, 0.001f, d * 0.25f / n.decay), P(0.5, 0.25f, 0.002f, d * 0.6f / n.decay))
+            })
+            Inst.RIM -> Rim(n, rate, wait)
+            Inst.RIDE -> Metal(n, rate, wait, crash = false)
+            Inst.CRASH -> Metal(n, rate, wait, crash = true)
         }
+
+        /** [f] moved by octaves into [lo]..[hi] (an octave wide or more). */
+        fun fold(f: Float, lo: Float, hi: Float): Float { var x = f.coerceAtLeast(1f); while (x < lo) x *= 2; while (x > hi) x /= 2; return x }
+    }
+
+    /**
+     * A drum: a sine body that falls [drop]× to its pitch over [sweep] s (folded into [lo]..[hi]), rounded by [drive],
+     * a [click] of noise on the hit, and a [slap] of band-passed noise at [slapHz] (with [rattle], a snare-wire buzz).
+     */
+    private class Thump(
+        n: Note, rate: Int, wait: Int, lo: Float, hi: Float, private val drop: Double, sweep: Float, ring: ClosedFloatingPointRange<Float>,
+        private val click: Float, slap: Float, private val drive: Float, gain: Float, slapHz: Float = 900f, rattle: Boolean = false,
+    ) : Voice(rate, n.pan, wait) {
+        private val f = fold(n.freq, lo, hi).toDouble()
+        private var ph = 0.0
+        private val sw = sweep.toDouble() * rate
+        private val body = Env(n.gain * gain, 0.001f, n.decay.coerceIn(ring.start, ring.endInclusive), rate)
+        private val hit = (0.004f * rate).toInt()
+        private val bp = Biquad().apply { bandpass(slapHz, if (rattle) 0.9f else 1.6f, rate) }
+        private val slapEnv = Env(n.gain * slap * 2f, 0.001f, if (rattle) 0.12f else 0.04f, rate)
+        private val norm = tanh(drive)
+        override val length = max(body.length, slapEnv.length)
+        override fun next(): Float {
+            ph += f * drop.pow(1 - min(1.0, t / sw)) / rate
+            var s = if (t < body.length) tanh(sine(ph) * drive) / norm * body.at(t) else 0f
+            if (t < hit) s += noise() * click * n0 * (1 - t.toFloat() / hit)
+            if (t < slapEnv.length) s += bp.process(noise()) * slapEnv.at(t)
+            return s
+        }
+        private val n0 = n.gain
+    }
+
+    /** A rimshot: a hard, short crack of high mid noise over a ringing ping. */
+    private class Rim(n: Note, rate: Int, wait: Int) : Voice(rate, n.pan, wait) {
+        private val bp = Biquad().apply { bandpass(1800f, 4f, rate) }
+        private val env = Env(n.gain * 3f, 0.0005f, n.decay.coerceIn(0.02f, 0.08f), rate)
+        private val ping = Env(n.gain * 0.5f, 0.0005f, n.decay.coerceIn(0.03f, 0.12f), rate)
+        private var ph = 0.0
+        override val length = max(env.length, ping.length)
+        override fun next(): Float {
+            ph += 1700.0 / rate
+            return (if (t < env.length) bp.process(noise()) * env.at(t) else 0f) + (if (t < ping.length) tri(ph) * ping.at(t) else 0f)
+        }
+    }
+
+    /**
+     * A cymbal: six square waves at clangorous ratios, high-passed, with noise; a ride pings and rings on, a crash
+     * washes in a little later and longer.
+     */
+    private class Metal(n: Note, rate: Int, wait: Int, crash: Boolean) : Voice(rate, n.pan, wait) {
+        private val base = fold(n.freq, 250f, 500f).toDouble()
+        private val steps = RATIOS.map { base * it / rate }.toDoubleArray()
+        private val phase = DoubleArray(RATIOS.size)
+        private val hp = Biquad().apply { highpass(if (crash) 4000f else 6000f, 0.7f, rate) }
+        private val env = Env(n.gain * (if (crash) 1.4f else 0.9f), if (crash) 0.004f else 0.001f, n.decay.coerceIn(if (crash) 0.6f else 0.3f, if (crash) 3.5f else 2.2f), rate)
+        private val wash = if (crash) 0.7f else 0.2f
+        override val length = env.length
+        override fun next(): Float {
+            var m = 0f
+            for (j in steps.indices) { m += if (phase[j] - kotlin.math.floor(phase[j]) < 0.5) 1f else -1f; phase[j] += steps[j] }
+            return hp.process(m / 6f * (1 - wash) + noise() * wash) * env.at(t)
+        }
+        companion object { val RATIOS = doubleArrayOf(2.0, 3.0, 4.16, 5.43, 6.79, 8.21) }
     }
 
     /** A partial: [ratio] × the note's frequency, at [gain] of its peak, with its own attack and a share of its ring. */

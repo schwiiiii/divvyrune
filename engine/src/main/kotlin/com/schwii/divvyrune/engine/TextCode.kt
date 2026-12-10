@@ -7,7 +7,7 @@ package com.schwii.divvyrune.engine
  * is the next side clockwise, then the opposite side, then the one before. 1 is open: ST3 takes in at the top and
  * sends out right and down, its left side closed; ST7 has every side open, and so has a plain ST.
  * a belt is two sides: fed from, feeding · X is a bridge, its lanes' directions taken from what joins it · ".." is an
- * empty cell · K is a block. Sides: T R B L.
+ * empty cell · K is a block, K:kick+3 one that plays an instrument (kick) on a note (3 scale steps up). Sides: T R B L.
  * Inputs sit just outside the machine, in the row or column they feed; a code that puts one elsewhere moves it there.
  * One-line form: commas between cells, "/" between rows.
  * Codes from before outputs were the build's sides may hold O (bypass) and F (final output) cells: they read as empty,
@@ -42,7 +42,7 @@ private fun gridRows(tiles: Map<Cell, Tile>): List<List<String>> {
                 Kind.OUT -> ".."
                 Kind.BRIDGE -> "X"
                 Kind.MACHINE -> "#${t.ref}.${t.out}"
-                Kind.BLOCK -> "K"
+                Kind.BLOCK -> "K" + (t.sound?.let { ":$it" + if (t.note > 0) "+${t.note}" else if (t.note < 0) "${t.note}" else "" } ?: "")
             }
         }
     }
@@ -66,6 +66,12 @@ fun encodeShareLine(tiles: Map<Cell, Tile>, lib: MachineLib): String =
 class Decoded(val tiles: Tiles?, val error: String?, val machines: Map<String, String> = emptyMap())
 
 private val DEF_LINE = Regex("^#([0-9a-fA-F]{6})\\s*=\\s*(\\S+)$")
+/** A block, and its sound: `K`, or `K:kick`, `K:tom+3`, `K:log-2` (the instrument and its note in scale steps). */
+private val BLOCK_CODE = Regex("^K(?::([A-Z0-9]+)([+-]\\d+)?)?$")
+
+/** The notes a block can play, in scale steps from the root. */
+val BLOCK_NOTES = -7..14
+
 private val MACHINE_CODE = Regex("^#([0-9A-F]{6})\\.([0-3])$")
 
 private val BELT_CODE = Regex("^([TRBL])([TRBL])$")
@@ -102,7 +108,11 @@ fun decodeGrid(text: String, settle: Boolean = true): Decoded {
             val where = "Row ${y + 1}, cell ${x + 1}"
             if (c == "..") continue
             if (c == "X") { bridges += at; continue }
-            if (c == "K") { tiles[at] = Tile(Kind.BLOCK); continue }
+            BLOCK_CODE.find(c)?.let { m ->
+                val sound = m.groupValues[1].lowercase().takeIf { it.isNotEmpty() }
+                tiles[at] = Tile(Kind.BLOCK, sound = sound, note = if (sound == null) 0 else m.groupValues[2].ifEmpty { "0" }.toInt().coerceIn(BLOCK_NOTES))
+                continue
+            }
             MACHINE_CODE.find(c)?.let { m -> tiles[at] = Tile(Kind.MACHINE, ref = m.groupValues[1].lowercase(), out = m.groupValues[2].toInt()); continue }
             val belt = BELT_CODE.find(c)
             val piece = PIECE_CODE.find(c)

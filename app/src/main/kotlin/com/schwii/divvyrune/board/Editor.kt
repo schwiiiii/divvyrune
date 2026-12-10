@@ -308,6 +308,18 @@ class Editor(val board: BoardState, private val haptic: (Haptic) -> Unit = {}) {
         selection = moved!!.toSet()
     }
 
+    /** Gives the block at [c] its own [sound] (an instrument's name; null: silent) on [note]; undoable, the run goes on. */
+    fun setBlockSound(c: Cell, sound: String?, note: Int) {
+        if (locked()) return
+        val t = tiles[c]?.takeIf { it.kind == Kind.BLOCK } ?: return
+        val next = t.copy(sound = sound, note = if (sound == null) 0 else note.coerceIn(com.schwii.divvyrune.engine.BLOCK_NOTES))
+        if (next == t) return
+        pushUndo(snapshot())
+        tiles[c] = next
+        board.retune()
+        onChange()
+    }
+
     fun deleteSelection() {
         if (locked()) return
         val cells = selection
