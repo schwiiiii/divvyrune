@@ -295,6 +295,7 @@ class BoardState(level: Level, tiles: Tiles, val density: Float = 1f, lib: Machi
     fun runToLock(maxTicks: Int = com.schwii.divvyrune.engine.MAX_CYCLE_TICKS) {
         val end = sim.tick + maxTicks
         while (lock == null && countable && sim.tick < end) { step(); if (sim.tick % 8 == 0) sampleHist(); liveTick() }
+        alpha = 1f; acc = 0f   // the tick it stopped at, shown whole (not where the last frame left off)
         frame++
     }
 

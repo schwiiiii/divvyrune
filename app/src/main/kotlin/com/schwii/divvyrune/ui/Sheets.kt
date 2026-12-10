@@ -67,7 +67,6 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.LaunchedEffect
 import com.schwii.divvyrune.engine.LETTERS
-import com.schwii.divvyrune.engine.LEVELS
 import com.schwii.divvyrune.engine.Level
 import com.schwii.divvyrune.engine.Tile
 import com.schwii.divvyrune.engine.LESSONS
@@ -198,24 +197,16 @@ private fun MetricBlock(label: String, value: String, note: String, best: String
 
 // ---------- levels ----------
 
-/**
- * The levels as cards, three to a row, each under its number: solved ones outlined green with the solving build and
- * best scores; started ones with the build so far and the last Check's score; unstarted ones a question mark.
- */
+/** The open level's own sheet (its label opens it): its build as text, and, for a custom level, deleting it. */
 @Composable
 private fun ColumnScope.LevelsSheet(game: Game) {
-    Title("Levels")
-    Text("Learn", style = Body, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-    CardGrid((0 until game.firstLevel).toList()) { i, m -> LevelCard(game, i, m.current(i == game.levelIndex)) }
-    Text("Puzzles", style = Body, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.padding(top = 4.dp))
-    CardGrid((game.firstLevel until game.firstLevel + LEVELS.size).toList()) { i, m -> LevelCard(game, i, m.current(i == game.levelIndex)) }
-    Text("Your levels", style = Body, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.padding(top = 4.dp))
-    CardGrid((game.firstLevel + LEVELS.size..game.levelCount).toList()) { i, m ->
-        if (i < game.levelCount) LevelCard(game, i, m.current(i == game.levelIndex)) else NewLevelCard(game, m.current(game.inBuilder))
-    }
+    Title(if (game.inBuilder) "New level" else "Level ${game.label(game.levelIndex)}")
     Buttons {
         SheetButton("Build as text") { game.showText() }
         if (game.isCustom(game.levelIndex)) SheetButton("Delete ${game.label(game.levelIndex)}") { game.deleteCustom(game.levelIndex) }
+    }
+    Buttons {
+        SheetButton("All levels") { game.back() }
         SheetButton("Close") { game.closeSheet() }
     }
 }
@@ -223,7 +214,7 @@ private fun ColumnScope.LevelsSheet(game: Game) {
 /** The sheet opens scrolled to the level that's open. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Modifier.current(isCurrent: Boolean): Modifier {
+internal fun Modifier.current(isCurrent: Boolean): Modifier {
     if (!isCurrent) return this
     val requester = remember { BringIntoViewRequester() }
     LaunchedEffect(Unit) { requester.bringIntoView() }
@@ -231,7 +222,7 @@ private fun Modifier.current(isCurrent: Boolean): Modifier {
 }
 
 @Composable
-private fun CardGrid(items: List<Int>, card: @Composable (Int, Modifier) -> Unit) {
+internal fun CardGrid(items: List<Int>, card: @Composable (Int, Modifier) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (row in items.chunked(3)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -244,7 +235,7 @@ private fun CardGrid(items: List<Int>, card: @Composable (Int, Modifier) -> Unit
 
 /** The card that opens the level builder: a plus, and the builder's own build so far once there is one. */
 @Composable
-private fun NewLevelCard(game: Game, modifier: Modifier) {
+internal fun NewLevelCard(game: Game, modifier: Modifier) {
     val shape = RoundedCornerShape(10.dp)
     Column(
         modifier.background(Raise, shape).clip(shape).clickable { game.openBuilder() }.padding(6.dp)
@@ -264,7 +255,7 @@ private fun NewLevelCard(game: Game, modifier: Modifier) {
 }
 
 @Composable
-private fun LevelCard(game: Game, i: Int, modifier: Modifier) {
+internal fun LevelCard(game: Game, i: Int, modifier: Modifier) {
     val level = game.levelAt(i)
     val saved = game.saved(i)
     val best = saved.best

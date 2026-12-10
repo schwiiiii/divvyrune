@@ -86,7 +86,7 @@ fun LessonGuide(game: Game, board: Rect, spots: GuideSpots, animate: Boolean) {
     val m = step.move ?: return
     fun cell(c: Cell) = Offset(board.left + b.screenX(c.x), board.top + b.screenY(c.y))
     val gestures = when (m) {
-        is Move.Place -> listOfNotNull(spots.chips[TrayItem(m.kind)]?.center?.let { Gesture(listOf(it, cell(m.to)), true) })
+        is Move.Place -> listOfNotNull(spots.chips[TrayItem(m.kind, ref = m.ref)]?.center?.let { Gesture(listOf(it, cell(m.to)), true) })
         is Move.Draw -> listOf(Gesture(m.path.map(::cell), true))
         is Move.Turn -> listOfNotNull(Gesture(listOf(cell(m.at)), false), spots.rotate?.center?.let { Gesture(listOf(it), false) })
         is Move.TurnGroup -> listOfNotNull(spots.select?.center?.let { Gesture(listOf(it), false) }, Gesture(listOf(cell(m.a), cell(m.b)), true),

@@ -258,10 +258,15 @@ class GameScreenshotTest {
             loadLevel(firstLevel + LEVELS.indexOf(levelNamed("Sixth"))); buildFromText("IR LR SL5"); board.runToLock(); stats()
             loadLevel(firstLevel + LEVELS.indexOf(levelNamed("Eighths"))); buildFromText(".. BT .. ..\n.. RT CL6 BL\n.. .. SB6 SL5\nIR LR SL3 CB3\n.. .. RB TL\n.. .. TB ..")
         }
-        val g = Game(Saves(store), density = 3f).apply { board.z = 64f * 3 }
-        compose.setContent { GameScreen(g, animate = false) }
-        compose.runOnIdle { g.showLevels() }
+        val g = Game(Saves(store), density = 3f, home = true)
+        compose.setContent { App(g, animate = false) }
+        save("screen-home")
+        compose.runOnIdle { g.openList(com.schwii.divvyrune.game.Section.PLAY) }
         save("screen-levels")
+        compose.runOnIdle { g.openList(com.schwii.divvyrune.game.Section.TUTORIAL) }
+        save("screen-tutorial")
+        compose.runOnIdle { g.loadLevel(g.firstLevel + 1); g.startPuzzle(); g.showLevels() }
+        save("screen-level-sheet")
     }
 
     @Test fun textSheet() {
@@ -277,10 +282,10 @@ class GameScreenshotTest {
             openBuilder(); updateDraft(LevelDef(listOf("1/2"), listOf("1/8", "3/8"))); buildFromText(".. .. IB ..\nRL BL TB ..\n.. CT3 ST6 ..\n.. RT ST6 ..\n.. .. TR LR"); board.runToLock(); stats(); saveCustom()
         }
         val g = Game(Saves(store), density = 3f).apply { board.z = 64f * 3 }
-        compose.setContent { GameScreen(g, animate = false) }
+        compose.setContent { App(g, animate = false) }
         compose.runOnIdle { g.updateDraft(LevelDef(listOf("1/3", "1/4"), listOf("1/5", "2/5"), no3 = true)); g.showBuilder() }
         save("screen-builder")
-        compose.runOnIdle { g.showLevels() }
+        compose.runOnIdle { g.openList(com.schwii.divvyrune.game.Section.CREATE) }
         save("screen-custom-levels")
     }
 

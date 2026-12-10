@@ -15,7 +15,8 @@ fun Q.toFrac() = Frac(n.toInt(), d.toInt())
  * unlimited. Marbles enter and leave on the sides of the build, one port per side, so a level has at most
  * [MAX_PORTS]: its inputs, its outputs and, when the outputs don't take everything, one more for the rest.
  * [name] is a stable id for saves and tests; players see numbers. A [lesson] (a tutorial level, see [LESSONS]) may be
- * met by one piece, and its solves never become machines.
+ * met by one piece, and its solves never become machines. A level that asks to [lineUp] passes only when its ports line
+ * up across the middle, as a machine's must ([portAxes]).
  */
 data class Level(
     val name: String,
@@ -23,6 +24,7 @@ data class Level(
     val out: List<Frac?>,
     val no3: Boolean = false,
     val lesson: Boolean = false,
+    val lineUp: Boolean = false,
 ) {
     /** A one-input level in the older terms: one marble every [t] ticks, each target a share of that input. */
     constructor(name: String, t: Int, shares: List<Frac?>, no3: Boolean = false) :

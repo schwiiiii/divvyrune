@@ -28,6 +28,9 @@ import com.schwii.divvyrune.engine.buildGraph
 import com.schwii.divvyrune.engine.machinesUsed
 import com.schwii.divvyrune.engine.keepsPinned
 import com.schwii.divvyrune.engine.Move
+import com.schwii.divvyrune.engine.MachineDef
+import com.schwii.divvyrune.engine.MachineLib
+import com.schwii.divvyrune.engine.machineOf
 import com.schwii.divvyrune.wood.Look
 import com.schwii.divvyrune.sound.Recipe
 import com.schwii.divvyrune.sound.Score
@@ -58,6 +61,22 @@ sealed interface Sheet {
     data object SoundLab : Sheet
 }
 
+/** The logo build, which runs on the home page; Brett's design, also the icon's. */
+const val LOGO = "..,IB,../..,CB7,BL/BR,X,SL5/SR6,ST6,TR"
+
+/** The level the logo runs as: one input sending a marble every other tick, three ways out. */
+val LOGO_LEVEL = Level("logo", listOf(Frac(1, 2)), listOf(null, null, null))
+
+/** The lists the home page opens: the lessons, the numbered levels, and the player's own levels with the builder. */
+enum class Section(val title: String) { TUTORIAL("Tutorial"), PLAY("Play"), CREATE("Create") }
+
+/** What fills the screen: the home page, one of its lists, or a level. */
+sealed interface Screen {
+    data object Home : Screen
+    data class List(val section: Section) : Screen
+    data object Level : Screen
+}
+
 /**
  * The game around the board: which level is open, its saved build and best scores, the lock and stats, the sheets, and the
  * level builder. The levels are the numbered ones, then the player's custom levels, then the builder.
@@ -66,7 +85,45 @@ sealed interface Sheet {
 class Game(
     private val saves: Saves, density: Float = 1f, haptic: (Haptic) -> Unit = {}, private val baselines: Baselines = Baselines(),
     private val out: SoundOut? = null,
+    /** Open on the home page (the app does); otherwise on the level last played. */
+    home: Boolean = false,
 ) {
+    /** The home page, a list, or the level open. */
+    var screen by mutableStateOf<Screen>(if (home) Screen.Home else Screen.Level); private set
+
+    /** The list level [i] belongs to. */
+    fun sectionOf(i: Int) = when {
+        isLesson(i) -> Section.TUTORIAL
+        i < firstCustom -> Section.PLAY
+        else -> Section.CREATE
+    }
+
+    /** The levels list [s] shows, in order; Create's ends with the builder. */
+    fun levelsIn(s: Section): kotlin.collections.List<Int> = when (s) {
+        Section.TUTORIAL -> (0 until firstLevel).toList()
+        Section.PLAY -> (firstLevel until firstCustom).toList()
+        Section.CREATE -> (firstCustom..builderIndex).toList()
+    }
+
+    fun goHome() { sheet = null; show(Screen.Home) }
+
+    fun openList(s: Section) { sheet = null; show(Screen.List(s)) }
+
+    /** Shows [s]; notes still queued from the board left behind are dropped. */
+    private fun show(s: Screen) {
+        if (s != screen) out?.synth?.drop()
+        screen = s
+    }
+
+    /** Back: from a level to its list, from a list to the home page. */
+    fun back() {
+        when (screen) {
+            Screen.Level -> openList(sectionOf(levelIndex))
+            is Screen.List -> goHome()
+            Screen.Home -> Unit
+        }
+    }
+
     var customs by mutableStateOf(saves.custom); private set
     var draft by mutableStateOf(saves.draft); private set
     private val builderLevel get() = draft.toLevel(BUILDER)
@@ -116,15 +173,38 @@ class Game(
      * its pinned pieces). Lessons keep their inputs where they are.
      */
     private fun buildOf(i: Int) = LESSONS.getOrNull(i)?.let { l ->
-        saves.build(l.level.name, settle = false).takeIf { it.isNotEmpty() && keepsPinned(it, l.pinnedAt(it)) } ?: l.startTiles
+        val lib = libFor(i)
+        saves.build(l.level.name, settle = false).takeIf {
+            it.isNotEmpty() && keepsPinned(it, l.pinnedAt(it)) && it.values.all { t -> t.kind != Kind.MACHINE || lib[t.ref ?: ""] != null }
+        } ?: l.startTiles
     } ?: saves.build(levelAt(i).name)
 
-    val board = BoardState(level, buildOf(levelIndex), density, saves.lib).also { b ->
+    /**
+     * The machine lesson [l]'s tray offers ([Lesson.machineFrom]): the player's own solve of that lesson, or its
+     * reference solve while they have none. Its hash and one-line code.
+     */
+    private fun lessonMachine(l: Lesson): Pair<String, String>? {
+        val from = l.machineFrom ?: return null
+        val own = saves.level(from).solution?.let { decodeGrid(it).tiles }?.takeIf { it.isNotEmpty() }
+        return machineOf(own ?: LESSONS.first { it.level.name == from }.solved())
+    }
+
+    /** The machines level [i] can hold: the player's, and a lesson's own (its demo's, and the one its tray offers). */
+    private fun libFor(i: Int): MachineLib {
+        val l = LESSONS.getOrNull(i) ?: return saves.lib
+        val own = lessonMachine(l)?.let { (h, code) -> mapOf(h to MachineDef(code, l.machineFrom)) } ?: emptyMap()
+        return saves.lib.plus(l.lib.defs).plus(own)
+    }
+
+    val board = BoardState(level, buildOf(levelIndex), density, libFor(levelIndex)).also { b ->
         b.outdated = { outdated(it) }
         b.levelLabel = { h -> saves.machine(h)?.level?.let { name -> (0 until levelCount).firstOrNull { levelAt(it).name == name } }?.let { label(it) } }
         b.levelOf = { h -> saves.machine(h)?.level?.let { name -> (0 until levelCount).firstOrNull { levelAt(it).name == name } }?.let { levelAt(it) } }
     }
     val editor = Editor(board, haptic)
+
+    /** The home page's board: the logo build, running and heard as any build is. */
+    val logo = BoardState(LOGO_LEVEL, decodeGrid(LOGO).tiles!!, density)
 
     // ---------- a lesson's demo ----------
 
@@ -142,6 +222,7 @@ class Game(
         editor.reset()
         board.setBuild(l.demoLevel, l.screen(demo!!))
         when (val m = l.steps.getOrNull(demo!!)?.move) {
+            is Move.Place -> m.ref?.let { editor.hold(it) }   // the machine it places waits in the tray
             is Move.Turn -> editor.select(listOf(m.at))
             is Move.TurnGroup -> editor.select(board.tiles.keys.filter { it.x in minOf(m.a.x, m.b.x)..maxOf(m.a.x, m.b.x) && it.y in minOf(m.a.y, m.b.y)..maxOf(m.a.y, m.b.y) })
             else -> Unit
@@ -161,6 +242,7 @@ class Game(
         editor.reset()
         board.setBuild(level, buildOf(levelIndex))
         editor.pinned = l.pinnedAt(board.tiles)
+        lessonMachine(l)?.let { editor.hold(it.first) }   // the machine this lesson is about, ready in the tray
         board.refit()
     }
 
@@ -177,10 +259,13 @@ class Game(
         board.onLock = { onLock(it) }
         score.setHolds(saves.runes(level.name))
         score.onHolds = { saves.putRunes(level.name, it) }
-        board.onLiveTick = { tickSound() }
-        // notes worked out ahead no longer fit: forget them; on a pause or a new speed, the sound goes on from the board's tick
-        board.onHalt = { same -> out?.synth?.drop(); if (same) score.follow(board.soundSim) }
-        board.pitchOf = { score.pitchOf(it) }
+        // the level's board and the home page's logo both play through the one score, whichever is showing
+        for (b in listOf(board, logo)) {
+            b.onLiveTick = { tickSound(b) }
+            // notes worked out ahead no longer fit: forget them; on a pause or a new speed, the sound goes on from the board's tick
+            b.onHalt = { same -> out?.synth?.drop(); if (same) score.follow(b.soundSim) }
+            b.pitchOf = { score.pitchOf(it) }
+        }
     }
 
     // ---------- the sound lab ----------
@@ -261,8 +346,7 @@ class Game(
 
     private fun applyRecipe() {
         score.recipe = recipe
-        board.recipe = recipe
-        board.ticksPerSecond = recipe.tempo
+        for (b in listOf(board, logo)) { b.recipe = recipe; b.ticksPerSecond = recipe.tempo }
         out?.synth?.tune(recipe)
     }
 
@@ -302,22 +386,22 @@ class Game(
      * still sound at its exact moment, however close together; flashes wait for the board to show their tick.
      * Stepping while paused works out just the tick shown (its notes as late as the output lags, spaced as they are).
      */
-    private fun tickSound() {
-        val tickS = 1f / (board.ticksPerSecond * board.speed)
-        val heard = soundOn && board.speed <= 2f
+    private fun tickSound(b: BoardState) {
+        val tickS = 1f / (b.ticksPerSecond * b.speed)
+        val heard = soundOn && b.speed <= 2f
         val synth = out?.synth
         val lag = synth?.let { max(0f, it.outputDelay + it.extraDelay) } ?: 0f
-        val ahead = if (board.playing) kotlin.math.ceil((lag + SOUND_MARGIN) / tickS).toInt().coerceIn(1, 64) else 0
-        while (board.soundSim.tick < board.sim.tick + ahead) {
-            board.stepSound()
-            val k = board.soundSim.tick
-            val notes = score.tick(board.soundSim, board.graph, board.level, board.soundCycles.cycle, maxOf(1, levelIndex - firstLevel + 1), LEVELS.size,
-                { pretend ?: board.rightAt(it, k) }, pretend != null || board.lockedAt(k),
-                tickS, ahead = (k - board.sim.tick) * tickS - board.lateSeconds)
-            if (heard) board.flashAt(k, score.flashes)   // only what's heard flashes
+        val ahead = if (b.playing) kotlin.math.ceil((lag + SOUND_MARGIN) / tickS).toInt().coerceIn(1, 64) else 0
+        while (b.soundSim.tick < b.sim.tick + ahead) {
+            b.stepSound()
+            val k = b.soundSim.tick
+            val notes = score.tick(b.soundSim, b.graph, b.level, b.soundCycles.cycle, if (b === logo) 1 else maxOf(1, levelIndex - firstLevel + 1), LEVELS.size,
+                { pretend ?: b.rightAt(it, k) }, pretend != null || b.lockedAt(k),
+                tickS, ahead = (k - b.sim.tick) * tickS - b.lateSeconds)
+            if (heard) b.flashAt(k, score.flashes)   // only what's heard flashes
             if (synth != null) { if (heard) synth.play(notes, score.mix) else synth.steer(score.mix) }
         }
-        board.warbleTo(if (heard) score.mix.flange / recipe.flangeMax.coerceAtLeast(0.01f) else 0f, score.mix.flangeRate)   // and only a heard warble ripples
+        b.warbleTo(if (heard) score.mix.flange / recipe.flangeMax.coerceAtLeast(0.01f) else 0f, score.mix.flangeRate)   // and only a heard warble ripples
     }
 
     /** Whether the game plays its sound; saved. */
@@ -338,11 +422,13 @@ class Game(
     fun saved(i: Int) = saves.level(levelAt(i).name)
 
     fun loadLevel(i: Int) {
+        show(Screen.Level)
         levelIndex = i
         saves.cur = levelAt(i).name
         sheet = null
         editor.reset()
         score.setHolds(saves.runes(levelAt(i).name))
+        board.lib = libFor(i)
         board.setBuild(levelAt(i), buildOf(i))
         updateMachines()
         board.refit()
@@ -397,7 +483,7 @@ class Game(
         saves.deleteCustom(customs[i - firstCustom].id)
         customs = saves.custom
         when {
-            wasOpen -> loadLevel(firstLevel)
+            wasOpen -> { loadLevel(firstLevel); openList(Section.CREATE) }
             builder -> levelIndex = builderIndex
             levelIndex > i -> levelIndex--
         }
@@ -414,7 +500,7 @@ class Game(
         if (demo != null) { lastStats = null; return }   // the demo's build is no one's solve
         val m = metricsOf(board.tiles, board.lib)
         val best = saves.recordCheck(level.name, m, v.solved, machine = !level.lesson)
-        if (v.solved) board.lib = saves.lib
+        if (v.solved) board.lib = libFor(levelIndex)
         lastStats = Sheet.Result(v, m, best, next = v.solved && levelIndex < firstCustom - 1)
     }
 
@@ -452,10 +538,10 @@ class Game(
         val d = decodeGrid(text)
         val tiles = d.tiles ?: return d.error
         fitsLevel(tiles, level)?.let { return it }
-        val known = saves.lib.defs.keys + d.machines.keys
+        val known = libFor(levelIndex).defs.keys + d.machines.keys
         tiles.values.firstOrNull { it.kind == Kind.MACHINE && it.ref !in known }?.let { return "The text uses machine #${it.ref} without its build." }
         saves.addMachines(d.machines)
-        board.lib = saves.lib
+        board.lib = libFor(levelIndex)
         editor.replaceAll(tiles)
         board.refit()
         sheet = null

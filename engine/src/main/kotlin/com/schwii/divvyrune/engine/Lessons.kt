@@ -2,14 +2,40 @@ package com.schwii.divvyrune.engine
 
 /** A move a lesson's demo shows, on the demo's cells. */
 sealed interface Move {
-    /** Drag a tray chip ([kind]) onto cell [to]. */
-    data class Place(val kind: Kind, val to: Cell) : Move
+    /** Drag a tray chip ([kind]; a machine names its [ref]) onto cell [to]. */
+    data class Place(val kind: Kind, val to: Cell, val ref: String? = null) : Move
     /** Drag a finger through [path], cell by cell: a belt, a bridge across a belt, a side opened or closed, a retrace. */
     data class Draw(val path: List<Cell>) : Move
     /** Tap the piece at [at], then its Rotate button. */
     data class Turn(val at: Cell) : Move
     /** Tap Select, drag a box from [a] to [b], then tap Rotate. */
     data class TurnGroup(val a: Cell, val b: Cell) : Move
+}
+
+/** Makes move [m] on [tiles] the way the editor makes it; false when it can't be made. */
+fun applyMove(tiles: Tiles, m: Move): Boolean {
+    when (m) {
+        is Move.Place -> if (m.kind == Kind.MACHINE) {
+            if (tiles[m.to]?.kind.let { it != null && it != Kind.BELT }) return false
+            tiles[m.to] = Tile(Kind.MACHINE, ref = m.ref, out = 0)
+        } else if (!placePiece(tiles, m.to, m.kind)) return false
+        is Move.Draw -> {
+            val side = edgeSide(tiles, m.path)
+            when {
+                side != NONE -> toggleSide(tiles, m.path[0], side)
+                isRetrace(tiles, m.path) -> eraseRetrace(tiles, m.path)
+                pathValid(tiles, m.path) -> commitPath(tiles, m.path)
+                else -> return false
+            }
+        }
+        is Move.Turn -> tiles[m.at] = turnPiece(tiles.getValue(m.at))
+        is Move.TurnGroup -> {
+            val cells = tiles.keys.filter { it.x in minOf(m.a.x, m.b.x)..maxOf(m.a.x, m.b.x) && it.y in minOf(m.a.y, m.b.y)..maxOf(m.a.y, m.b.y) }
+            rotateGroup(tiles, cells) ?: return false
+        }
+    }
+    tidyBridges(tiles)
+    return true
 }
 
 /**
@@ -29,6 +55,10 @@ class Lesson(
     val level: Level, val demo: String, val steps: List<Step>, val pinned: String, val given: String = "", demoLevel: Level? = null,
     /** One way to solve the puzzle, on its own cells (the tests make it). */
     val solution: List<Move> = emptyList(),
+    /** The machines the demo and the reference [solution] place. */
+    val lib: MachineLib = MachineLib.EMPTY,
+    /** The lesson whose solve this one's tray offers as a machine (the player's own, or else its reference solve). */
+    val machineFrom: String? = null,
 ) {
     /** The level the demo runs as: the lesson's own, unless its demo has fewer lines. */
     val demoLevel: Level = demoLevel ?: level
@@ -68,12 +98,22 @@ class Lesson(
         return pinnedTiles.mapKeys { (c, _) -> Cell(c.x + at.x, c.y + at.y) }
     }
 
+    /** The puzzle solved the reference way. */
+    fun solved(): Tiles = startTiles.also { t -> solution.forEach { check(applyMove(t, it)) { "${level.name}: $it" } } }
+
     private fun code(s: String): Tiles = decodeGrid(s, settle = false).let { it.tiles ?: error("${level.name}: ${it.error}") }
 }
 
 private fun lesson(name: String, ins: Int, outs: Int, demo: String, steps: List<Step>, pinned: String, given: String = "", demoLines: Pair<Int, Int>? = null) =
     Lesson(Level(name, List(ins) { Frac(1, 1) }, List(outs) { null }, lesson = true), demo.trimIndent(), steps, pinned.trimIndent(), given.trimIndent(),
         demoLines?.let { (i, o) -> Level(name, List(i) { Frac(1, 1) }, List(o) { null }, lesson = true) }, SOLUTIONS.getValue(name))
+
+/** A lesson with exact targets ([outs], shares of one input), from the ratio lessons on. */
+private fun exact(
+    name: String, outs: List<Frac>, demo: String, steps: List<Step>, pinned: String, given: String = "", demoOuts: List<Frac>? = null,
+    lineUp: Boolean = false, lib: MachineLib = MachineLib.EMPTY, machineFrom: String? = null, solution: List<Move> = SOLUTIONS.getValue(name),
+) = Lesson(Level(name, listOf(Frac(1, 1)), outs, lesson = true, lineUp = lineUp), demo.trimIndent(), steps, pinned.trimIndent(), given.trimIndent(),
+    demoOuts?.let { Level(name, listOf(Frac(1, 1)), it, lesson = true, lineUp = lineUp) }, solution, lib, machineFrom)
 
 /** One way to solve each lesson's puzzle. */
 private val SOLUTIONS: Map<String, List<Move>> = mapOf(
@@ -88,13 +128,61 @@ private val SOLUTIONS: Map<String, List<Move>> = mapOf(
     "Lesson turn join" to listOf(Move.Draw(listOf(Cell(1, 1), Cell(1, 0)))),
     "Lesson join sides" to listOf(Move.Draw(listOf(Cell(0, 1), Cell(1, 1)))),
     "Lesson sides" to listOf(Move.Draw(listOf(Cell(1, 1), Cell(2, 1), Cell(2, 2)))),
+    "Lesson shares" to listOf(Move.Place(Kind.SPLIT, Cell(1, 1)), Move.Draw(cells(1, 1, 2, 1, 2, 2, 1, 2, 1, 3)), Move.Place(Kind.MERGE, Cell(1, 2))),
+    "Lesson loop" to listOf(
+        Move.Place(Kind.SPLIT, Cell(1, 2)), Move.Draw(cells(1, 2, 0, 2, 0, 1, 1, 1)), Move.Place(Kind.SPLIT, Cell(0, 2)),
+        Move.Draw(cells(0, 2, 0, 3)), Move.Draw(cells(1, 2, 2, 2, 2, 3, 1, 3, 1, 4)), Move.Place(Kind.MERGE, Cell(1, 3)),
+    ),
+    "Lesson line up" to listOf(Move.Place(Kind.SPLIT, Cell(2, 1)), Move.Draw(cells(2, 1, 1, 1, 0, 1)), Move.Draw(cells(2, 1, 3, 1, 3, 0, 4, 0))),
 )
 
 private fun cells(vararg xy: Int) = xy.toList().chunked(2).map { Cell(it[0], it[1]) }
 
+private val HALF = Frac(1, 2)
+
+/** T14: a build whose ports line up, so it can be a machine. */
+private val LINE_UP = exact("Lesson line up", listOf(HALF, HALF),
+    """
+    .. BT  .. ..
+    IR SL3 LB ..
+    .. ..  TR LR
+    """,
+    listOf(
+        Step("A solved build can become a machine only if its ways in and out line up across the middle: left and right on one row, top and bottom in one column. Here the way out on the right is a row too low.", null),
+        Step("Leading it out straight lines it up.", Move.Draw(cells(2, 1, 2, 2, 3, 2)),
+            """
+            .. BT  ..
+            IR SL3 ..
+            """),
+    ),
+    """
+    IR LR LB
+    """,
+    lineUp = true)
+
+/** T14's reference solve as a machine: its hash and one-line code. */
+private val LINE_UP_MACHINE: Pair<String, String> = machineOf(LINE_UP.solved())
+
+/** T15: T14's solve placed as one piece. */
+private val MACHINE_LESSON = LINE_UP_MACHINE.let { (h, code) ->
+    exact("Lesson machine", listOf(HALF, Frac(1, 4), Frac(1, 4)),
+        "IR .. LR",
+        listOf(Step("Your solve from the last lesson is in the tray as a machine: one piece that does what the whole build did. Rotate turns it.",
+            Move.Place(Kind.MACHINE, Cell(1, 0), h), "IR #$h.0 LR")),
+        """
+        .. IB
+        """,
+        demoOuts = listOf(HALF, HALF),
+        lib = MachineLib(mapOf(h to MachineDef(code, LINE_UP.level.name))), machineFrom = LINE_UP.level.name,
+        solution = listOf(
+            Move.Place(Kind.MACHINE, Cell(1, 1), h), Move.Turn(Cell(1, 1)), Move.Place(Kind.MACHINE, Cell(2, 2), h),
+            Move.Draw(cells(1, 1, 1, 2, 2, 2)),
+        ))
+}
+
 /**
  * The tutorial. Each lesson shows one idea on a demo build, then asks for it on a puzzle of its own, where any build
- * that works passes: until the ratio lessons, every output just has to get marbles.
+ * that works passes: until the ratio lessons (from "Lesson shares" on), every output just has to get marbles.
  */
 val LESSONS = listOf(
     lesson("Lesson belt", 1, 1,
@@ -353,4 +441,45 @@ val LESSONS = listOf(
         RB ..  LB
         TB ..  TB
         """),
+    exact("Lesson shares", listOf(Frac(1, 3), Frac(2, 3)),
+        """
+        .. BT  .. .. ..
+        IR SL3 LR LR LR
+        """,
+        listOf(
+            Step("From here on each output asks for its share of the marbles. A splitter after a splitter halves a half.", Move.Place(Kind.SPLIT, Cell(3, 1)),
+                """
+                .. BT  .. ..  ..
+                IR SL3 LR SL7 LR
+                """),
+            Step("Close the side that would share the top. Once the marbles come round, the count shows each way out's share: 1/2, 1/4 and 1/4.", Move.Draw(cells(3, 1, 3, 0, 3, -1)),
+                """
+                .. BT  .. ..  ..
+                IR SL3 LR SL6 LR
+                """),
+        ),
+        """
+        .. IB
+        """,
+        demoOuts = listOf(HALF, Frac(1, 4), Frac(1, 4))),
+    exact("Lesson loop", listOf(Frac(1, 5), Frac(4, 5)),
+        """
+        .. RB SB3 ..
+        IR LR SL3 LR
+        """,
+        listOf(
+            Step("This belt brings a quarter of the marbles back, but a belt can't run into the side of another.", null),
+            Step("A converger lets them in. Marbles go round again and again, and the shares come out in thirds: 2/3 and 1/3.", Move.Place(Kind.MERGE, Cell(1, 1)),
+                """
+                .. RB  SB3 ..
+                IR CR7 SL3 LR
+                """),
+        ),
+        """
+        .. IB
+        .. CB7
+        """,
+        demoOuts = listOf(Frac(2, 3), Frac(1, 3))),
+    LINE_UP,
+    MACHINE_LESSON,
 )

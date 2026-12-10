@@ -435,7 +435,7 @@ class GameTest {
             for (m in lesson.solution) {
                 val at = lesson.offset(b.tiles)
                 when (m) {
-                    is com.schwii.divvyrune.engine.Move.Place -> { val (x, y) = px(m.to, at); assertTrue(e.chipDrop(TrayItem(m.kind), x, y)) }
+                    is com.schwii.divvyrune.engine.Move.Place -> { val (x, y) = px(m.to, at); assertTrue(e.chipDrop(TrayItem(m.kind, ref = m.ref), x, y)) }
                     is com.schwii.divvyrune.engine.Move.Draw -> drag(m.path.map { px(it, at) })
                     is com.schwii.divvyrune.engine.Move.Turn -> { val (x, y) = px(m.at, at); e.down(x, y); e.up(x, y); e.rotateSelection(); e.clearSelection() }
                     is com.schwii.divvyrune.engine.Move.TurnGroup -> {
@@ -454,6 +454,52 @@ class GameTest {
         // the last lesson's Next is level 01
         assertEquals(g.firstLevel, g.levelIndex + 1)
         assertTrue(g.machineChoices().isEmpty())
+    }
+
+    @Test fun `the machine lesson's tray holds the player's own line-up solve, or the reference one before it`() {
+        val store = MemoryStore()
+        val g = Game(Saves(store))
+        val lessons = com.schwii.divvyrune.engine.LESSONS
+        val up = lessons.indexOfFirst { it.level.name == "Lesson line up" }
+        val machine = lessons.indexOfFirst { it.level.name == "Lesson machine" }
+        val ref = com.schwii.divvyrune.engine.machineOf(lessons[up].solved()).first
+        g.loadLevel(machine); g.startPuzzle()
+        assertEquals("unsolved, the reference solve", ref, g.editor.held)
+        assertEquals(TrayItem(Kind.MACHINE, ref = ref), g.editor.trayItems().first { it.ref != null })
+        // solve the line-up lesson another way: the right half takes a longer road
+        g.loadLevel(up); g.startPuzzle()
+        assertNull(g.buildFromText("IR LR LB .. BR LR\n.. .. ST3 LR LT .."))
+        val own = com.schwii.divvyrune.engine.machineOf(decodeGrid(Saves(store).level("Lesson line up").build).tiles!!).first
+        assertTrue(check(g).verdict.solved)
+        assertNotEquals(ref, own)
+        g.loadLevel(machine); g.startPuzzle()
+        assertEquals("solved, the player's own", own, g.editor.held)
+        assertNotNull(g.board.lib[own])
+        // and no other level is offered it
+        g.loadLevel(g.firstLevel)
+        assertTrue(g.machineChoices().none { it.hash == own || it.hash == ref })
+    }
+
+    @Test fun `home opens the lists, a list opens its levels, and back leads home`() {
+        val g = Game(Saves(MemoryStore()), home = true)
+        assertEquals(Screen.Home, g.screen)
+        g.openList(Section.PLAY)
+        assertEquals((g.firstLevel until g.firstLevel + LEVELS.size).toList(), g.levelsIn(Section.PLAY))
+        assertEquals(com.schwii.divvyrune.engine.LESSONS.indices.toList(), g.levelsIn(Section.TUTORIAL))
+        assertEquals(listOf(g.builderIndex), g.levelsIn(Section.CREATE))
+        g.loadLevel(g.firstLevel + 2)
+        assertEquals(Screen.Level, g.screen)
+        g.back(); assertEquals(Screen.List(Section.PLAY), g.screen)
+        g.back(); assertEquals(Screen.Home, g.screen)
+        g.loadLevel(0); g.back(); assertEquals(Screen.List(Section.TUTORIAL), g.screen)
+        g.openBuilder(); g.back(); assertEquals(Screen.List(Section.CREATE), g.screen)
+        // the logo on the home page plays through the score, as a level's build does
+        g.goHome()
+        repeat(20) { g.logo.advance(100f) }
+        assertTrue(g.logo.sim.tick > 0)
+        assertTrue("the sound works ahead of the logo", g.logo.soundSim.tick >= g.logo.sim.tick)
+        // without home, the game opens on the level last played
+        assertEquals(Screen.Level, Game(Saves(MemoryStore())).screen)
     }
 
     @Test fun `a lesson's pinned pieces stay put, but a pinned belt can be bridged`() {

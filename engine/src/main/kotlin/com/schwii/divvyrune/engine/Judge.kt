@@ -79,6 +79,7 @@ fun judge(g: Graph, level: Level, sol: Solution, w0: Snapshot? = null, w1: Snaps
     if (level.anyRate && rest > 0) reasons += "${g.exits.size} belts leave the build; this one takes ${level.out.size}. Close the other ${if (rest == 1) "way" else "ways"} out."
     else if (rest > 1) reasons += "$rest belts leave the build with what no output needs. Join them with a converger: the rest leaves on one side."
     if (!level.lesson && n.filter { it.kind != Kind.SRC && it.kind != Kind.OUT && it.kind != Kind.BLOCK }.map { it.cell }.distinct().size == 1) reasons += "A machine needs at least two pieces."
+    lineUpReason(g, level)?.let { reasons += it }
     return Verdict(reasons.isEmpty(), reasons, rows)
 }
 
@@ -125,8 +126,13 @@ fun judgeCount(g: Graph, level: Level, sol: Solution, left: IntArray?): Verdict 
     if (level.anyRate && rest > 0) reasons += "${g.exits.size} belts leave the build; this one takes ${level.out.size}. Close the other ${if (rest == 1) "way" else "ways"} out."
     else if (rest > 1) reasons += "$rest belts leave the build with what no output needs. Join them with a converger: the rest leaves on one side."
     if (!level.lesson && g.nodes.filter { it.kind != Kind.SRC && it.kind != Kind.OUT && it.kind != Kind.BLOCK }.map { it.cell }.distinct().size == 1) reasons += "A machine needs at least two pieces."
+    lineUpReason(g, level)?.let { reasons += it }
     return Verdict(reasons.isEmpty(), reasons, rows)
 }
+
+/** For a level that asks its ports to line up ([Level.lineUp]): why they don't, or null. */
+private fun lineUpReason(g: Graph, level: Level): String? =
+    if (level.lineUp && portAxes(g) == null) "Line the ways in and out up across the middle: left and right on one row, top and bottom in one column." else null
 
 /** Runs the full Check: exact solve plus CHECK_TICKS of simulation measured after WARM_TICKS. */
 fun check(g: Graph, level: Level): Verdict {

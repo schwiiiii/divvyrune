@@ -184,8 +184,8 @@ class StoreAssets {
             "One two four" to oneTwoFour,
         )) Game(saves).apply { loadLevel(firstLevel + LEVELS.indexOf(levelNamed(name))); buildFromText(build); board.runToLock(); stats() }
         val g = game("Eighths", null, 60f, saves = saves)
-        compose.setContent { GameScreen(g, animate = false) }
-        compose.runOnIdle { g.showLevels() }
+        compose.setContent { com.schwii.divvyrune.ui.App(g, animate = false) }
+        compose.runOnIdle { g.openList(com.schwii.divvyrune.game.Section.PLAY) }
         shoot(4)
     }
 
