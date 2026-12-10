@@ -17,6 +17,7 @@ import kotlin.math.abs
 import kotlin.math.cbrt
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.log2
 import kotlin.math.max
@@ -28,10 +29,16 @@ import kotlin.math.sqrt
 import kotlin.random.Random
 import kotlinx.serialization.Serializable
 
-/** The instruments the synth plays: melodic ones, then percussion. Unpitched ones ([pitched] false) ignore the floor. */
-enum class Inst(val pitched: Boolean = true) {
+/**
+ * The instruments the synth plays: melodic ones, then percussion. Unpitched and bass ones ([pitched] false) ignore the
+ * floor. [home] is the instrument's own pitch (Hz), where a part that doesn't follow the note ([Part.follow] 0) plays.
+ * The drums fold any pitch they're given into their own range by octaves, so a kick stays a kick.
+ */
+enum class Inst(val pitched: Boolean = true, val home: Float = 220f) {
     PLUCK, TICK(false), BELL, KALIMBA, MARIMBA, GLASS, FELT, HAT(false), KNOCK,
     SHAKER(false), CLAP(false), SNARE(false), DRUM, BLOCK, COWBELL,
+    KICK(false, 55f), BOOM(false, 45f), TOM(true, 150f), TAIKO(false, 70f), RIM(false, 1700f), RIDE(false, 400f), CRASH(false, 400f),
+    CONGA(true, 260f), BONGO(true, 420f), CAJON(false, 80f), LOG(true, 300f),
 }
 
 /** One sound to start, [delay] seconds after its tick: [gain] before the mix, [pan] from -1 (left) to 1 (right). */
@@ -130,6 +137,8 @@ enum class FlashColour { SOUND, MARBLE, WHITE }
 @Serializable data class Part(
     val inst: Inst, val vol: Float, val oct: Int, val decay: Float, val from: PitchFrom, val on: Boolean = true,
     val shows: List<Visual> = listOf(Visual.PULSE, Visual.RIPPLE),
+    /** How far its pitch follows the note: 1 the note's own, 0 the instrument's own ([Inst.home]), between the two. */
+    val follow: Float = 1f,
 )
 
 /**
@@ -586,12 +595,12 @@ class Score(private val random: Random = Random.Default) {
             // a way out coming right on its own: its chord's root
             val rp = recipe.part(Role.RIGHT)
             if (rp.on && wasRight.size == right.size) right.forEachIndexed { e, ok ->
-                if (ok && !wasRight[e]) out += Note(rp.inst, lifted(freqOf(prog.getOrElse(e) { 0 }, rp.oct), rp.inst), rp.vol, panOf(exits[e]), rp.decay, e * 0.05f)
+                if (ok && !wasRight[e]) out += Note(rp.inst, lifted(freqOf(prog.getOrElse(e) { 0 }, rp.oct), rp.inst, rp), rp.vol, panOf(exits[e]), rp.decay, e * 0.05f)
             }
             wasRight = right.toBooleanArray()
             // the build finding its loop
             val fp = recipe.part(Role.FOUND)
-            if (fp.on && !settling && pass == 0) out += Note(fp.inst, lifted(freqOf(0, fp.oct), fp.inst), fp.vol, 0f, fp.decay)
+            if (fp.on && !settling && pass == 0) out += Note(fp.inst, lifted(freqOf(0, fp.oct), fp.inst, fp), fp.vol, 0f, fp.decay)
             solved = all
             mood = if (locked) (if (all) Mood.RIGHT else Mood.WRONG) else if (settling) Mood.SETTLE else Mood.COUNT
             val e = v[4]
@@ -607,7 +616,7 @@ class Score(private val random: Random = Random.Default) {
             }
             sc = if (recipe.exitChords) mode else if (all) recipe.scale.steps else recipe.unfinishedScale.steps
             val beat = recipe.part(Role.BEAT)
-            if (beat.on && !settling) out += Note(beat.inst, lifted(freqOf(0, beat.oct), beat.inst), beat.vol, 0f, min(beat.decay, bar * tickSeconds))
+            if (beat.on && !settling) out += Note(beat.inst, lifted(freqOf(0, beat.oct), beat.inst, beat), beat.vol, 0f, min(beat.decay, bar * tickSeconds))
             chord = if (!recipe.exitChords) Chord(IntArray(sc.size) { it }, all, if (all) recipe.scale.label else recipe.unfinishedScale.label)
             else if (exits.isEmpty()) Chord(intArrayOf(0, 2, 4), false, "I") else {
                 val i = round.getOrElse(chordAt) { 0 }
@@ -753,7 +762,7 @@ class Score(private val random: Random = Random.Default) {
             val late = m.at * tickSeconds
             val g = m.gain * norm * vel * 0.5 * hush * acc
             for ((inst, lg) in layersFor(m.role, part.inst)) {
-                out += Note(inst, lifted(freq, inst), (g * lg).toFloat(), pan.toFloat(), (part.decay * ring * far).toFloat(), (jitter + m.strum * recipe.strum + late).toFloat())
+                out += Note(inst, lifted(freq, inst, part), (g * lg).toFloat(), pan.toFloat(), (part.decay * ring * far).toFloat(), (jitter + m.strum * recipe.strum + late).toFloat())
             }
             val delay = (m.strum * recipe.strum + m.at * tickSeconds).toFloat()
             for (n in m.nodes.distinct()) fl += Flash(n, -1, m.role, g.toFloat(), delay, lone = m.marbles.isEmpty())
@@ -844,7 +853,7 @@ class Score(private val random: Random = Random.Default) {
         val p = recipe.part(Role.BLOOM)
         if (!p.on) return
         intArrayOf(0, 2, 4, 7).forEachIndexed { i, d ->
-            out += Note(p.inst, lifted(freqOf(d, p.oct), p.inst), p.vol, ((i - 1.5) * 0.3).toFloat(), p.decay, i * 0.07f)
+            out += Note(p.inst, lifted(freqOf(d, p.oct), p.inst, p), p.vol, ((i - 1.5) * 0.3).toFloat(), p.decay, i * 0.07f)
         }
     }
 
@@ -853,12 +862,14 @@ class Score(private val random: Random = Random.Default) {
         val p = recipe.part(Role.PAD)
         if (!p.on) return
         c.tones.forEachIndexed { i, d ->
-            out += Note(p.inst, lifted(freqOf(d, p.oct), p.inst), if (i == 0) p.vol else p.vol * 2 / 3, (i - 1) * 0.25f, min(p.decay, seconds), i * 0.02f)
+            out += Note(p.inst, lifted(freqOf(d, p.oct), p.inst, p), if (i == 0) p.vol else p.vol * 2 / 3, (i - 1) * 0.25f, min(p.decay, seconds), i * 0.02f)
         }
     }
 
     /** A pitched note under [Recipe.floor] moves up an octave at a time. */
-    private fun lifted(f: Float, inst: Inst): Float {
+    private fun lifted(f0: Float, inst: Inst, p: Part): Float {
+        // between the instrument's own pitch (at the part's octave) and the note's, as the part follows the note
+        val f = if (p.follow >= 1f) f0 else exp(ln(inst.home * 2f.pow(p.oct)) * (1 - p.follow) + ln(f0) * p.follow)
         if (!inst.pitched) return f
         var x = f
         while (x < recipe.floor) x *= 2
@@ -974,7 +985,7 @@ class Score(private val random: Random = Random.Default) {
         val p = recipe.part(role)
         return listOf(0, 2, 4).mapIndexed { i, d ->
             val inst = p.inst
-            Note(inst, lifted(freqOf(d, p.oct), inst), p.vol * 0.5f, 0f, p.decay, i * 0.17f)
+            Note(inst, lifted(freqOf(d, p.oct), inst, p), p.vol * 0.5f, 0f, p.decay, i * 0.17f)
         }
     }
 

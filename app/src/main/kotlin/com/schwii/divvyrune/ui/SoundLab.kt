@@ -482,7 +482,7 @@ private fun ColumnScope.RunesTab(game: Game, r: Recipe) {
     }
 }
 
-/** One sound's settings: on or off, hear it, its instrument and pitch source, its volume, octave and ring. */
+/** One sound's settings: on or off, hear it, its instrument and pitch source, its volume, octave, ring and how far it follows the note's pitch. */
 @Composable
 private fun SoundCard(game: Game, r: Recipe, role: Role) {
     val p = r.part(role)
@@ -521,6 +521,8 @@ private fun SoundCard(game: Game, r: Recipe, role: Role) {
             Knob(game, "Volume", p.vol, 0f..1f, pct(p.vol)) { part(p.copy(vol = it)) }
             Knob(game, "Octave", p.oct.toFloat(), -2f..2f, "${if (p.oct > 0) "+" else ""}${p.oct}", steps = 3) { part(p.copy(oct = it.roundToInt())) }
             Knob(game, "Ring", p.decay, 0.02f..4f, String.format(Locale.ROOT, "%.2f s", p.decay)) { part(p.copy(decay = it)) }
+            // 0: the instrument's own pitch (a drum stays one drum), 1: the note's
+            Knob(game, "Follow pitch", p.follow, 0f..1f, pct(p.follow)) { part(p.copy(follow = it)) }
         }
     }
 }

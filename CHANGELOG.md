@@ -35,6 +35,8 @@ First release.
   the home page. The level number's sheet keeps Build as text and deleting a custom level.
 - Sound lab: a Block sound for a marble passing a block (a knock for each block beside the cell it enters, the block
   pulsing), off by default.
+- Sound lab: eleven new percussion instruments — kick, 808 boom, tom, taiko, rim, ride, crash, conga, bongo, cajón
+  and log drum — and a Follow pitch knob on every sound, from the instrument's own pitch to the note's.
 - Blocks: a new piece that belts go round and nothing leaves past. It counts for neither pieces nor area.
 - A new default sound and look: a wider, echoing mix with a plucked pad and a bell on the loop, glass notes as
   marbles leave, and marbles that speed up after splitters and slow after convergers, coloured by speed, with trails,

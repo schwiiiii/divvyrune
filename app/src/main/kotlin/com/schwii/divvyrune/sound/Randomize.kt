@@ -79,5 +79,6 @@ object Randomize {
         from = PitchFrom.entries[rnd.nextInt(PitchFrom.entries.size)],
         on = rnd.nextBoolean(),
         shows = Visual.entries.filter { (it != Visual.PATH || role == Role.VANISH) && rnd.nextInt(3) == 0 },
+        follow = rnd.nextFloat(),
     )
 }
